@@ -168,6 +168,7 @@ public class ScheduleServiceImpl implements ScheduleService {
 
     @Override
     public JobLogListResponse getLogList(JobLogListRequest request) {
+        normalizeLogRequest(request);
         List<JobLogVO> records = jobFireLogDao.selectLogList(request);
         Long total = jobFireLogDao.countLogList(request);
         return JobLogListResponse.builder()
@@ -176,6 +177,19 @@ public class ScheduleServiceImpl implements ScheduleService {
                 .size(request.getSize())
                 .total(total)
                 .build();
+    }
+
+    private void normalizeLogRequest(JobLogListRequest request) {
+        if (request.getCurrent() == null || request.getCurrent() < 1) {
+            request.setCurrent(1);
+        }
+        if (request.getSize() == null || request.getSize() < 1) {
+            request.setSize(10);
+        }
+        if (request.getSize() > 200) {
+            request.setSize(200);
+        }
+        request.setOffset((request.getCurrent() - 1) * request.getSize());
     }
 
     @Override

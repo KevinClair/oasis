@@ -12,6 +12,9 @@ public class JobLogListRequest {
 
     private Integer size = 10;
 
+    /** 分页偏移量，由服务层计算填充 */
+    private Integer offset;
+
     private Long logId;
 
     private Long jobId;

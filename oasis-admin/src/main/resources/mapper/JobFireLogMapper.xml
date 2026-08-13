@@ -48,7 +48,7 @@
         </where>
         ORDER BY l.trigger_time DESC
         <if test="request.current != null and request.size != null">
-            LIMIT #{request.size} OFFSET ${(request.current - 1) * request.size}
+            LIMIT #{request.size} OFFSET #{request.offset}
         </if>
     </select>
 
@@ -146,7 +146,16 @@
     </select>
 
 
-    <select id="selectRunningByJobId" resultMap="BaseResultMap">
+    <select id="selectRunningByJobId" resultType="com.github.kevin.oasis.models.entity.JobFireLog">
+        SELECT id, job_id, trigger_time, finish_time, trigger_type, executor_address,
+               status, attempt_no, error_message, trace_id, create_time, update_time
+        FROM job_fire_log
+        WHERE job_id = #{jobId}
+          AND status = 'RUNNING'
+        ORDER BY trigger_time DESC
+    </select>
+
+    <update id="cancelRunningByJobId">
         UPDATE job_fire_log
         SET status = 'CANCELLED',
             finish_time = UNIX_TIMESTAMP(NOW()) * 1000,
@@ -156,7 +165,7 @@
           AND status = 'RUNNING'
     </update>
 
-    <select id="selectFailedSince" resultMap="BaseResultMap">
+    <select id="selectFailedSince" resultType="com.github.kevin.oasis.models.entity.JobFireLog">
         SELECT id, job_id, trigger_time, finish_time, trigger_type, executor_address,
                status, attempt_no, error_message, trace_id, create_time, update_time
         FROM job_fire_log
