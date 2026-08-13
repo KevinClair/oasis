@@ -3,12 +3,10 @@ package com.github.kevin.oasis.services.impl.timewheel;
 import com.github.kevin.oasis.config.SchedulerRuntimeProperties;
 import com.github.kevin.oasis.dao.JobInfoDao;
 import com.github.kevin.oasis.dao.JobScheduleDao;
-import com.github.kevin.oasis.models.entity.JobSchedule;
 import com.github.kevin.oasis.models.entity.JobInfo;
 import com.github.kevin.oasis.models.entity.JobSchedule;
 import com.github.kevin.oasis.services.JobTriggerExecutorService;
 import com.github.kevin.oasis.services.impl.ShardLeaseCoordinator;
-import com.github.kevin.oasis.models.entity.JobSchedule;
 import com.github.kevin.oasis.services.strategy.schedule.ScheduleTypeStrategyRegistry;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
@@ -114,19 +112,17 @@ public class ScheduleTimeWheelDispatcher {
             );
 
             if (claimed <= 0 || !plan.fireNow()) {
-
-            // 错失触发（misfire）处理
-            if (plan.fireNow()) {
-                JobSchedule schedule = jobScheduleDao.selectByJobId(task.getJobId());
-                if (schedule != null && isMisfire(schedule.getMisfireStrategy(), task.getExpectedNextTriggerTime(), now)) {
-                    log.info("timewheel misfire skip, jobId={}, triggerTime={}, strategy={}", task.getJobId(), task.getExpectedNextTriggerTime(), schedule.getMisfireStrategy());
-                    return;
-                }
-            }
                 return;
             }
 
-            // CAS 成功后才真正触发，确保多节点场景下同一时刻仅一个节点发起执行。
+            // 抢占成功后再处理错失触发，避免多节点重复执行。
+            JobSchedule schedule = jobScheduleDao.selectByJobId(task.getJobId());
+            if (schedule != null && isMisfire(schedule.getMisfireStrategy(), task.getExpectedNextTriggerTime(), now)) {
+                log.info("timewheel misfire skip, jobId={}, triggerTime={}, strategy={}",
+                        task.getJobId(), task.getExpectedNextTriggerTime(), schedule.getMisfireStrategy());
+                return;
+            }
+
             jobTriggerExecutorService.trigger(jobInfo, "SCHEDULE", null, 1);
         } catch (Exception e) {
             log.error("time wheel process task failed, jobId={}", task.getJobId(), e);
@@ -134,7 +130,6 @@ public class ScheduleTimeWheelDispatcher {
     }
 
     private TriggerPlan buildTriggerPlan(JobInfo jobInfo, long now) {
-
         if (jobInfo == null || Boolean.FALSE.equals(jobInfo.getStatus())) {
             return new TriggerPlan(DISABLED_NEXT_TRIGGER_TIME, false, false);
         }
@@ -156,9 +151,6 @@ public class ScheduleTimeWheelDispatcher {
         return new TriggerPlan(nextTriggerTime, true, true);
     }
 
-    private record TriggerPlan(Long nextTriggerTime, Boolean triggerStatus, boolean fireNow) {
-    }
-
     private boolean isMisfire(String misfireStrategy, Long expectedTriggerTime, long now) {
         if (expectedTriggerTime == null) {
             return false;
@@ -168,6 +160,18 @@ public class ScheduleTimeWheelDispatcher {
             return false;
         }
         return "IGNORE".equalsIgnoreCase(misfireStrategy != null ? misfireStrategy.trim() : "");
+    }
+
+    private record TriggerPlan(Long nextTriggerTime, Boolean triggerStatus, boolean fireNow) {
+    }
+    /**
+     * 从时间轮移除指定 job 的去重条目。
+     * job 被禁用/删除或调度配置变更时调用，避免旧任务残留并错误触发。
+     */
+    public void removeJobFromWheel(Long jobId) {
+        if (jobId != null && timeWheel != null) {
+            timeWheel.removeDedupByJobId(jobId);
+        }
     }
 }
 

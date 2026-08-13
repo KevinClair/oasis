@@ -89,16 +89,16 @@ public class ScheduleScannerService {
             );
 
             if (claimed <= 0 || !plan.fireNow()) {
-
-            // 错失触发（misfire）处理
-            if (plan.fireNow() && isMisfire(schedule.getMisfireStrategy(), schedule.getNextTriggerTime(), now)) {
-                log.info("misfire skip, jobId={}, triggerTime={}, strategy={}", schedule.getJobId(), schedule.getNextTriggerTime(), schedule.getMisfireStrategy());
-                return;
-            }
                 return;
             }
 
-            // 抢占成功后再触发，避免多节点重复执行。
+            // 抢占成功后再处理错失触发，避免多节点重复执行。
+            if (isMisfire(schedule.getMisfireStrategy(), schedule.getNextTriggerTime(), now)) {
+                log.info("misfire skip, jobId={}, triggerTime={}, strategy={}",
+                        schedule.getJobId(), schedule.getNextTriggerTime(), schedule.getMisfireStrategy());
+                return;
+            }
+
             jobTriggerExecutorService.trigger(jobInfo, "SCHEDULE", null, 1);
         } catch (Exception e) {
             log.error("process schedule failed, jobId={}", schedule.getJobId(), e);
@@ -106,7 +106,6 @@ public class ScheduleScannerService {
     }
 
     private TriggerPlan buildTriggerPlan(JobInfo jobInfo, long now) {
-
         if (jobInfo == null || Boolean.FALSE.equals(jobInfo.getStatus())) {
             return new TriggerPlan(DISABLED_NEXT_TRIGGER_TIME, false, false);
         }
@@ -129,9 +128,6 @@ public class ScheduleScannerService {
         return new TriggerPlan(nextTriggerTime, true, true);
     }
 
-    private record TriggerPlan(Long nextTriggerTime, Boolean triggerStatus, boolean fireNow) {
-    }
-
     private boolean isMisfire(String misfireStrategy, Long expectedTriggerTime, long now) {
         if (expectedTriggerTime == null) {
             return false;
@@ -141,5 +137,8 @@ public class ScheduleScannerService {
             return false;
         }
         return "IGNORE".equalsIgnoreCase(misfireStrategy != null ? misfireStrategy.trim() : "");
+    }
+
+    private record TriggerPlan(Long nextTriggerTime, Boolean triggerStatus, boolean fireNow) {
     }
 }
