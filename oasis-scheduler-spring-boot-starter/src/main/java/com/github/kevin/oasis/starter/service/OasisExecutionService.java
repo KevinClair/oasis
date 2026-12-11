@@ -204,10 +204,24 @@ public class OasisExecutionService {
 
     @PreDestroy
     public void shutdown() {
+        long awaitSeconds = Math.max(0, properties.getShutdown().getAwaitTerminationSeconds());
         if (worker != null) {
             worker.shutdown();
+            awaitQuietly(worker, awaitSeconds);
+            worker.shutdownNow();
         }
         callbackPool.shutdown();
-        timeoutScheduler.shutdown();
+        awaitQuietly(callbackPool, awaitSeconds);
+        callbackPool.shutdownNow();
+        timeoutScheduler.shutdownNow();
+    }
+
+    private void awaitQuietly(ExecutorService executor, long awaitSeconds) {
+        try {
+            executor.awaitTermination(awaitSeconds, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            log.warn("await termination interrupted", e);
+        }
     }
 }

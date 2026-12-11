@@ -6,6 +6,9 @@ import lombok.Data;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.annotation.Validated;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * Oasis scheduler starter properties.
  */
@@ -34,10 +37,18 @@ public class OasisSchedulerProperties {
 
     private Security security = new Security();
 
+    private Shutdown shutdown = new Shutdown();
+
     @Data
     public static class Admin {
         @NotBlank
         private String baseUrl = "http://127.0.0.1:8080";
+
+        /**
+         * 备用 admin 地址列表。请求在 baseUrl + baseUrls 之间轮询故障切换，
+         * 应对多 admin 部署下单节点宕机。
+         */
+        private List<String> baseUrls = new ArrayList<>();
 
         @Min(100)
         private int connectTimeoutMs = 2000;
@@ -101,5 +112,14 @@ public class OasisSchedulerProperties {
 
         @Min(100)
         private int nonceMaxSize = 20000;
+    }
+
+    @Data
+    public static class Shutdown {
+        /**
+         * 优雅停机时等待工作线程与回调线程完成的最长秒数
+         */
+        @Min(0)
+        private int awaitTerminationSeconds = 30;
     }
 }
