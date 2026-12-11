@@ -1,6 +1,9 @@
 package com.github.kevin.oasis.dao;
 
 import com.github.kevin.oasis.models.entity.JobFireLog;
+import com.github.kevin.oasis.models.vo.common.StatusCountVO;
+import com.github.kevin.oasis.models.vo.home.HomeRecentFailedVO;
+import com.github.kevin.oasis.models.vo.home.HomeTrendPointVO;
 import com.github.kevin.oasis.models.vo.schedule.JobLogListRequest;
 import com.github.kevin.oasis.models.vo.schedule.JobLogVO;
 import org.apache.ibatis.annotations.Mapper;
@@ -42,4 +45,16 @@ public interface JobFireLogDao {
 
     /** 删除指定时间之前的终端状态执行日志，分批执行 */
     int deleteTerminalBefore(@Param("cutoffMillis") Long cutoffMillis, @Param("limit") Integer limit);
+
+    /** 按状态统计指定时间之后的执行日志数 */
+    List<StatusCountVO> countGroupByStatusSince(@Param("since") Long since);
+
+    /** 按状态统计执行日志总数 */
+    Long countByStatus(@Param("status") String status);
+
+    /** 近 24 小时触发次数按小时聚合 */
+    List<HomeTrendPointVO> selectHourlyTriggerCount(@Param("since") Long since);
+
+    /** 最近失败的执行日志（含任务名） */
+    List<HomeRecentFailedVO> selectRecentFailed(@Param("limit") Integer limit);
 }

@@ -64,4 +64,10 @@
         LIMIT #{limit}
     </delete>
 
+    <select id="countGroupByStatus" resultType="com.github.kevin.oasis.models.vo.common.StatusCountVO">
+        SELECT status, COUNT(*) AS count
+        FROM executor_node
+        GROUP BY status
+    </select>
+
 </mapper>

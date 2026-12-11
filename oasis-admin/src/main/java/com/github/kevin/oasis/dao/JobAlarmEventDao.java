@@ -29,6 +29,9 @@ public interface JobAlarmEventDao {
     /** 查询所有待通知的告警事件 */
     List<JobAlarmEvent> selectPendingEvents();
 
+    /** 统计指定时间之后的告警事件数 */
+    Long countSince(@Param("since") Long since);
+
     /** 更新告警事件通知状态 */
     int updateNotifyStatus(@Param("id") Long id, @Param("notifyStatus") String notifyStatus);
 

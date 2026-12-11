@@ -322,7 +322,27 @@ const local: App.I18n.Schema = {
         desc4: 'Soybean is busy writing project documentation for soybean-admin!',
         desc5: 'Soybean just wrote some of the workbench pages casually, and it was enough to see!'
       },
-      creativity: 'Creativity'
+      creativity: 'Creativity',
+      overviewTitle: 'Scheduling Overview',
+      totalJobs: 'Total Jobs',
+      enabledJobs: 'Enabled Jobs',
+      disabledJobs: 'Disabled Jobs',
+      todayTriggerCount: 'Triggered Today',
+      todaySuccessCount: 'Succeeded Today',
+      successRate: 'Success Rate',
+      runningCount: 'Running Jobs',
+      queuePendingCount: 'Queue Pending',
+      queueDueCount: 'Due Unhandled',
+      todayAlarmCount: 'Alarms Today',
+      schedulerNodes: 'Scheduler Nodes',
+      executorNodes: 'Executor Nodes',
+      online: 'Online',
+      offline: 'Offline',
+      triggerTrend: 'Trigger Trend (24h)',
+      recentFailedJobs: 'Recent Failed Jobs',
+      noRecentFailed: 'No failed jobs',
+      triggerTime: 'Trigger Time',
+      errorMessage: 'Error'
     },
     manage: {
       common: {

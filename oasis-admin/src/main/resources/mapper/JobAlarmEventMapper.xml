@@ -145,4 +145,10 @@
         WHERE id = #{id}
           AND notify_status = 'PENDING'
     </update>
+
+    <select id="countSince" resultType="long">
+        SELECT COUNT(*)
+        FROM job_alarm_event
+        WHERE trigger_time &gt;= #{since}
+    </select>
 </mapper>

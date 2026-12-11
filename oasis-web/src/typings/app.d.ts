@@ -558,6 +558,26 @@ declare namespace App {
             desc5: string;
           };
           creativity: string;
+          overviewTitle: string;
+          totalJobs: string;
+          enabledJobs: string;
+          disabledJobs: string;
+          todayTriggerCount: string;
+          todaySuccessCount: string;
+          successRate: string;
+          runningCount: string;
+          queuePendingCount: string;
+          queueDueCount: string;
+          todayAlarmCount: string;
+          schedulerNodes: string;
+          executorNodes: string;
+          online: string;
+          offline: string;
+          triggerTrend: string;
+          recentFailedJobs: string;
+          noRecentFailed: string;
+          triggerTime: string;
+          errorMessage: string;
         };
         manage: {
           common: {

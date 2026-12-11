@@ -131,4 +131,15 @@
         </foreach>
     </update>
 
+    <select id="countTotal" resultType="long">
+        SELECT COUNT(*)
+        FROM job_info
+    </select>
+
+    <select id="countEnabled" resultType="long">
+        SELECT COUNT(*)
+        FROM job_info
+        WHERE status = 1
+    </select>
+
 </mapper>

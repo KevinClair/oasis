@@ -206,4 +206,40 @@
         LIMIT #{limit}
     </delete>
 
+    <select id="countGroupByStatusSince" resultType="com.github.kevin.oasis.models.vo.common.StatusCountVO">
+        SELECT status, COUNT(*) AS count
+        FROM job_fire_log
+        WHERE trigger_time &gt;= #{since}
+        GROUP BY status
+    </select>
+
+    <select id="countByStatus" resultType="long">
+        SELECT COUNT(*)
+        FROM job_fire_log
+        WHERE status = #{status}
+    </select>
+
+    <select id="selectHourlyTriggerCount" resultType="com.github.kevin.oasis.models.vo.home.HomeTrendPointVO">
+        SELECT FLOOR(trigger_time / 3600000) * 3600000 AS hourMs, COUNT(*) AS count
+        FROM job_fire_log
+        WHERE trigger_time &gt;= #{since}
+        GROUP BY hourMs
+        ORDER BY hourMs ASC
+    </select>
+
+    <select id="selectRecentFailed" resultType="com.github.kevin.oasis.models.vo.home.HomeRecentFailedVO">
+        SELECT l.id           AS fireLogId,
+               l.job_id       AS jobId,
+               j.job_name     AS jobName,
+               l.status       AS status,
+               l.trigger_time AS triggerTime,
+               l.error_message AS errorMessage,
+               l.executor_address AS executorAddress
+        FROM job_fire_log l
+                 INNER JOIN job_info j ON l.job_id = j.id
+        WHERE l.status IN ('FAILED', 'TIMEOUT')
+        ORDER BY l.id DESC
+        LIMIT #{limit}
+    </select>
+
 </mapper>

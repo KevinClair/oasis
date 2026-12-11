@@ -23,4 +23,10 @@ public interface JobInfoDao {
     int update(JobInfo jobInfo);
 
     int updateStatusByIds(@Param("ids") List<Long> ids, @Param("status") Boolean status, @Param("updateBy") String updateBy);
+
+    /** 任务总数 */
+    Long countTotal();
+
+    /** 启用中的任务数 */
+    Long countEnabled();
 }

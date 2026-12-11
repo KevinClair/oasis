@@ -1,21 +1,34 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
-import { fetchGetLatestAnnouncement } from '@/service/api';
+import { fetchGetHomeOverview, fetchGetLatestAnnouncement } from '@/service/api';
 import { useAppStore } from '@/store/modules/app';
-import HeaderBanner from './modules/header-banner.vue';
-import CardData from './modules/card-data.vue';
-import LineChart from './modules/line-chart.vue';
-import PieChart from './modules/pie-chart.vue';
-import ProjectNews from './modules/project-news.vue';
-import CreativityBanner from './modules/creativity-banner.vue';
+import OverviewStats from './modules/overview-stats.vue';
+import RuntimeStatus from './modules/runtime-status.vue';
+import TriggerTrendChart from './modules/trigger-trend-chart.vue';
+import RecentFailed from './modules/recent-failed.vue';
 
 const appStore = useAppStore();
 
 const gap = computed(() => (appStore.isMobile ? 0 : 16));
 
+// 调度运行概览
+const overview = ref<Api.Home.HomeOverview | null>(null);
+const overviewLoading = ref(false);
+
 // 最新公告
 const latestAnnouncement = ref<Api.SystemManage.Announcement | null>(null);
 const announcementLoading = ref(false);
+
+// 获取调度运行概览
+async function getHomeOverview() {
+  overviewLoading.value = true;
+  try {
+    const { data } = await fetchGetHomeOverview();
+    overview.value = data || null;
+  } finally {
+    overviewLoading.value = false;
+  }
+}
 
 // 获取最新公告
 async function getLatestAnnouncement() {
@@ -42,6 +55,7 @@ const alertType = computed(() => {
 });
 
 onMounted(() => {
+  getHomeOverview();
   getLatestAnnouncement();
 });
 </script>
@@ -54,28 +68,24 @@ onMounted(() => {
     <NAlert v-else-if="!announcementLoading" :title="$t('common.tip')" type="info">
       {{ $t('page.home.branchDesc') }}
     </NAlert>
-    <HeaderBanner />
-    <CardData />
-    <NGrid :x-gap="gap" :y-gap="16" responsive="screen" item-responsive>
-      <NGi span="24 s:24 m:14">
-        <NCard :bordered="false" class="card-wrapper">
-          <LineChart />
-        </NCard>
-      </NGi>
-      <NGi span="24 s:24 m:10">
-        <NCard :bordered="false" class="card-wrapper">
-          <PieChart />
-        </NCard>
-      </NGi>
-    </NGrid>
-    <NGrid :x-gap="gap" :y-gap="16" responsive="screen" item-responsive>
-      <NGi span="24 s:24 m:14">
-        <ProjectNews />
-      </NGi>
-      <NGi span="24 s:24 m:10">
-        <CreativityBanner />
-      </NGi>
-    </NGrid>
+    <NSpin :show="overviewLoading">
+      <NSpace v-if="overview" vertical :size="16">
+        <OverviewStats :overview="overview" />
+        <RuntimeStatus :overview="overview" />
+        <NGrid :x-gap="gap" :y-gap="16" responsive="screen" cols="24" item-responsive>
+          <NGi span="24 s:24 m:15">
+            <NCard :bordered="false" class="card-wrapper" :title="$t('page.home.triggerTrend')">
+              <TriggerTrendChart :points="overview.triggerTrend" />
+            </NCard>
+          </NGi>
+          <NGi span="24 s:24 m:9">
+            <NCard :bordered="false" class="card-wrapper" :title="$t('page.home.recentFailedJobs')">
+              <RecentFailed :jobs="overview.recentFailedJobs" />
+            </NCard>
+          </NGi>
+        </NGrid>
+      </NSpace>
+    </NSpin>
   </NSpace>
 </template>
 

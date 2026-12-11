@@ -318,7 +318,27 @@ const local: App.I18n.Schema = {
         desc4: 'Soybean 正在忙于为soybean-admin写项目说明文档！',
         desc5: 'Soybean 刚才把工作台页面随便写了一些，凑合能看了！'
       },
-      creativity: '创意'
+      creativity: '创意',
+      overviewTitle: '调度运行概览',
+      totalJobs: '任务总数',
+      enabledJobs: '启用任务',
+      disabledJobs: '停用任务',
+      todayTriggerCount: '今日触发',
+      todaySuccessCount: '今日成功',
+      successRate: '成功率',
+      runningCount: '执行中任务',
+      queuePendingCount: '待补偿队列',
+      queueDueCount: '已到期待处理',
+      todayAlarmCount: '今日告警',
+      schedulerNodes: '调度节点',
+      executorNodes: '执行器节点',
+      online: '在线',
+      offline: '离线',
+      triggerTrend: '近24小时触发趋势',
+      recentFailedJobs: '最近失败任务',
+      noRecentFailed: '暂无失败任务',
+      triggerTime: '触发时间',
+      errorMessage: '错误信息'
     },
     manage: {
       common: {
