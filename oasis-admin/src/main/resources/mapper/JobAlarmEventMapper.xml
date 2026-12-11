@@ -137,4 +137,12 @@
             update_time = NOW()
         WHERE id = #{id}
     </update>
+
+    <update id="claimPending">
+        UPDATE job_alarm_event
+        SET notify_status = 'PROCESSING',
+            update_time = NOW()
+        WHERE id = #{id}
+          AND notify_status = 'PENDING'
+    </update>
 </mapper>

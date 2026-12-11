@@ -25,7 +25,7 @@ public class AlarmScannerService {
     private final AppAlarmTemplateDao appAlarmTemplateDao;
     private final JobAlarmEventDao jobAlarmEventDao;
 
-    private volatile long lastScanTime = System.currentTimeMillis();
+    private volatile long lastScanTime = -1L;
 
     @Scheduled(fixedDelayString = "${oasis.scheduler.runtime.alarm-scan-interval-ms:30000}")
     public void scanFailedJobs() {
@@ -34,6 +34,10 @@ public class AlarmScannerService {
         }
 
         long now = System.currentTimeMillis();
+        if (lastScanTime < 0) {
+            // 首次运行（含节点重启）：回看两个扫描周期，弥补停机窗口内可能漏掉的失败日志。
+            lastScanTime = now - Math.max(runtimeProperties.getAlarmScanIntervalMs() * 2, 30_000L);
+        }
         long since = lastScanTime;
         lastScanTime = now;
 
@@ -103,7 +107,13 @@ public class AlarmScannerService {
                 .notifyStatus("PENDING")
                 .triggerTime(now)
                 .build();
-        jobAlarmEventDao.insert(event);
+        try {
+            jobAlarmEventDao.insert(event);
+        } catch (org.springframework.dao.DuplicateKeyException e) {
+            // fire_log_id 唯一约束兜底：其他节点已为同一执行日志创建过告警事件。
+            log.info("duplicate alarm event skipped, jobId={}, fireLogId={}", jobId, fireLog.getId());
+            return;
+        }
 
         log.info("alarm event created, jobId={}, fireLogId={}, title={}", jobId, fireLog.getId(), title);
     }

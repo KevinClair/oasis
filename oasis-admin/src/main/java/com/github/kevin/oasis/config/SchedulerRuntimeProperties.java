@@ -214,4 +214,14 @@ public class SchedulerRuntimeProperties {
      * PENDING 日志在无补偿队列记录时，超过该时长（毫秒）判定为下发中断。
      */
     private long fireLogPendingDeadlineMs = 300_000L;
+
+    /**
+     * 失败告警扫描间隔（毫秒）
+     */
+    private long alarmScanIntervalMs = 30_000L;
+
+    /**
+     * 告警通知投递间隔（毫秒）
+     */
+    private long alarmNotifyIntervalMs = 10_000L;
 }

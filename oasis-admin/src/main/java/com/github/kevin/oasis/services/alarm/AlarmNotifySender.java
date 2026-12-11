@@ -5,10 +5,12 @@ import com.github.kevin.oasis.dao.JobAlarmEventDao;
 import com.github.kevin.oasis.dao.JobAlarmNotifyRecordDao;
 import com.github.kevin.oasis.dao.JobAlarmPolicyDao;
 import com.github.kevin.oasis.dao.AppAlarmTemplateDao;
+import com.github.kevin.oasis.dao.JobInfoDao;
 import com.github.kevin.oasis.models.entity.AppAlarmTemplate;
 import com.github.kevin.oasis.models.entity.JobAlarmEvent;
 import com.github.kevin.oasis.models.entity.JobAlarmNotifyRecord;
 import com.github.kevin.oasis.models.entity.JobAlarmPolicy;
+import com.github.kevin.oasis.models.entity.JobInfo;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -30,6 +32,7 @@ public class AlarmNotifySender {
     private final AppAlarmTemplateDao appAlarmTemplateDao;
     private final JobAlarmNotifyRecordDao jobAlarmNotifyRecordDao;
     private final AlarmNotifierRegistry notifierRegistry;
+    private final JobInfoDao jobInfoDao;
 
     @Scheduled(fixedDelayString = "${oasis.scheduler.runtime.alarm-notify-interval-ms:10000}")
     public void sendPendingAlarms() {
@@ -47,14 +50,23 @@ public class AlarmNotifySender {
                 sendSingleAlarm(event);
             } catch (Exception e) {
                 log.error("send alarm failed, eventId={}", event.getId(), e);
+                updateEventStatus(event, "FAILED", "send error: " + e.getMessage());
             }
         }
     }
 
     private void sendSingleAlarm(JobAlarmEvent event) {
+        // CAS 抢占：多 admin 节点部署时，同一事件只会被一个节点投递。
+        if (jobAlarmEventDao.claimPending(event.getId()) <= 0) {
+            return;
+        }
+
+        JobInfo jobInfo = jobInfoDao.selectById(event.getJobId());
+        String appCode = jobInfo == null ? null : jobInfo.getAppCode();
+
         // 获取告警策略以确定接收人和通道
         JobAlarmPolicy policy = jobAlarmPolicyDao.selectByJobId(event.getJobId());
-        AppAlarmTemplate template = appAlarmTemplateDao.selectByAppCode(event.getJobId().toString());
+        AppAlarmTemplate template = appCode == null ? null : appAlarmTemplateDao.selectByAppCode(appCode);
 
         // 确定接收人和通道（策略优先，模板兜底）
         String receivers = null;
@@ -115,8 +127,7 @@ public class AlarmNotifySender {
     }
 
     private void updateEventStatus(JobAlarmEvent event, String status, String responseMessage) {
-        int updated = jobAlarmEventDao.updateNotifyStatus(event.getId(), status);
-        // 这里使用简单的方式：直接更新 entity 并通过 mapper 更新
+        jobAlarmEventDao.updateNotifyStatus(event.getId(), status);
         log.info("alarm event {} status updated to {}, response: {}", event.getId(), status, responseMessage);
     }
 }

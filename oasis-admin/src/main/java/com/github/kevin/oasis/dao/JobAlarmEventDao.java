@@ -31,4 +31,7 @@ public interface JobAlarmEventDao {
 
     /** 更新告警事件通知状态 */
     int updateNotifyStatus(@Param("id") Long id, @Param("notifyStatus") String notifyStatus);
+
+    /** CAS 抢占告警事件：PENDING → PROCESSING，返回 1 表示抢占成功 */
+    int claimPending(@Param("id") Long id);
 }
