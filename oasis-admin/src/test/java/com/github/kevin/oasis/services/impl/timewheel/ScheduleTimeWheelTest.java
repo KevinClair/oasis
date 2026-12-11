@@ -82,6 +82,37 @@ class ScheduleTimeWheelTest {
         assertTrue(due.stream().noneMatch(t -> Long.valueOf(50L).equals(t.getJobId())));
     }
 
+    @Test
+    void expiredDedupIsCleanedAndTaskCanBeReadded() {
+        ScheduleTimeWheel wheel = new ScheduleTimeWheel(100L, 10);
+        long now = 100000L;
+        wheel.addTask(task(1L, now + 100L, 1L), now);
+        wheel.addTask(task(2L, now + 5000L, 1L), now);
+        assertEquals(2, wheel.getDedupSize());
+
+        wheel.cleanExpiredDedup(now + 1000L);
+
+        // 已过期任务条目被清理，未过期任务保留。
+        assertEquals(1, wheel.getDedupSize());
+        // 清理后同 key 任务可以重新入轮。
+        wheel.addTask(task(1L, now + 100L, 1L), now);
+        assertEquals(2, wheel.getDedupSize());
+    }
+
+    @Test
+    void removeDedupByJobIdRemovesAllEntries() {
+        ScheduleTimeWheel wheel = new ScheduleTimeWheel(100L, 10);
+        long now = 100000L;
+        wheel.addTask(task(11L, now + 100L, 1L), now);
+        wheel.addTask(task(11L, now + 200L, 2L), now);
+        wheel.addTask(task(12L, now + 100L, 1L), now);
+        assertEquals(3, wheel.getDedupSize());
+
+        wheel.removeDedupByJobId(11L);
+
+        assertEquals(1, wheel.getDedupSize());
+    }
+
     private ScheduleWheelTask task(Long jobId, Long triggerTime, Long version) {
         return ScheduleWheelTask.builder()
                 .jobId(jobId)
