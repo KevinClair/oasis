@@ -13,11 +13,13 @@ import com.github.kevin.oasis.services.ExecutorDispatchService;
 import com.github.kevin.oasis.services.JobTriggerExecutorService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.ThreadPoolExecutor;
 
 /**
  * 调度触发执行服务。
@@ -35,8 +37,24 @@ public class JobTriggerExecutorServiceImpl implements JobTriggerExecutorService 
     private final DispatchQueueDao dispatchQueueDao;
     private final ExecutorDispatchService executorDispatchService;
     private final SchedulerRuntimeProperties runtimeProperties;
+    @Qualifier("triggerExecutor")
+    private final ThreadPoolExecutor triggerExecutor;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
+
+    @Override
+    public void triggerAsync(JobInfo jobInfo, String triggerType, String triggerParam, Integer attemptNo) {
+        if (jobInfo == null || Boolean.FALSE.equals(jobInfo.getStatus())) {
+            return;
+        }
+        triggerExecutor.execute(() -> {
+            try {
+                trigger(jobInfo, triggerType, triggerParam, attemptNo);
+            } catch (Exception e) {
+                log.error("async trigger failed, jobId={}, triggerType={}", jobInfo.getId(), triggerType, e);
+            }
+        });
+    }
 
     @Override
     @Transactional(rollbackFor = Exception.class)

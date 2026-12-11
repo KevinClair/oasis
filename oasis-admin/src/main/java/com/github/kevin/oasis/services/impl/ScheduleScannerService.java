@@ -99,7 +99,7 @@ public class ScheduleScannerService {
                 return;
             }
 
-            jobTriggerExecutorService.trigger(jobInfo, "SCHEDULE", null, 1);
+            jobTriggerExecutorService.triggerAsync(jobInfo, "SCHEDULE", null, 1);
         } catch (Exception e) {
             log.error("process schedule failed, jobId={}", schedule.getJobId(), e);
         }

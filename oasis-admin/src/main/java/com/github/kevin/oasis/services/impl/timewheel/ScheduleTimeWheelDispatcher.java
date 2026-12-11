@@ -123,7 +123,7 @@ public class ScheduleTimeWheelDispatcher {
                 return;
             }
 
-            jobTriggerExecutorService.trigger(jobInfo, "SCHEDULE", null, 1);
+            jobTriggerExecutorService.triggerAsync(jobInfo, "SCHEDULE", null, 1);
         } catch (Exception e) {
             log.error("time wheel process task failed, jobId={}", task.getJobId(), e);
         }

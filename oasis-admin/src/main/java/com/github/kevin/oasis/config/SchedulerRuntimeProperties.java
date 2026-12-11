@@ -21,6 +21,34 @@ public class SchedulerRuntimeProperties {
     private long scanIntervalMs = 1000L;
 
     /**
+     * @Scheduled 调度线程池大小。
+     * 扫描、时间轮 tick、租约续租、心跳、告警等定时任务共享该池，
+     * 因此必须大于 1，且所有定时任务内部禁止再做阻塞等待。
+     */
+    private int schedulingPoolSize = 8;
+
+    /**
+     * 任务触发线程池核心大小。触发管道（含执行器 HTTP 下发）在该池内执行，
+     * 保证慢执行器不会阻塞调度线程。
+     */
+    private int triggerPoolSize = 32;
+
+    /**
+     * 任务触发线程池最大大小
+     */
+    private int triggerQueueCapacity = 4096;
+
+    /**
+     * dispatch_queue 补偿重试线程池核心大小
+     */
+    private int retryPoolSize = 8;
+
+    /**
+     * dispatch_queue 补偿重试线程池队列容量
+     */
+    private int retryQueueCapacity = 2048;
+
+    /**
      * 每次扫描最多捞取多少任务
      */
     private int scanLimit = 100;
