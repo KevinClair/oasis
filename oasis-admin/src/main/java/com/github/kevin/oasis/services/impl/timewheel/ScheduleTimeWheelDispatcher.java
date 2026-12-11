@@ -39,6 +39,11 @@ public class ScheduleTimeWheelDispatcher {
 
     private ScheduleTimeWheel timeWheel;
 
+    /**
+     * 预加载轮次计数，用于低频执行去重表清理。
+     */
+    private int preloadRounds;
+
     @PostConstruct
     public void init() {
         timeWheel = new ScheduleTimeWheel(
@@ -56,6 +61,12 @@ public class ScheduleTimeWheelDispatcher {
         long now = System.currentTimeMillis();
         long end = now + runtimeProperties.getTimeWheelPreloadWindowMs();
         List<JobSchedule> schedules = selectWindowSchedules(end);
+
+        // 每 30 轮清理一次未触发且已过期的去重条目，防止任务被删除/跳过后 key 永久残留。
+        if (++preloadRounds % 30 == 0) {
+            timeWheel.cleanExpiredDedup(now - runtimeProperties.getTimeWheelPreloadWindowMs());
+        }
+
         if (schedules == null || schedules.isEmpty()) {
             return;
         }

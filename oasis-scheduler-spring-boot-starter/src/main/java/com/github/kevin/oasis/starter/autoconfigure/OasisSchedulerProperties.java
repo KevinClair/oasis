@@ -74,9 +74,6 @@ public class OasisSchedulerProperties {
     public static class Heartbeat {
         @Min(500)
         private long intervalMs = 2000;
-
-        @Min(1)
-        private int missThreshold = 2;
     }
 
     @Data
@@ -95,9 +92,6 @@ public class OasisSchedulerProperties {
     public static class Callback {
         @Min(1)
         private int batchSize = 100;
-
-        @Min(100)
-        private long flushIntervalMs = 1000;
     }
 
     @Data

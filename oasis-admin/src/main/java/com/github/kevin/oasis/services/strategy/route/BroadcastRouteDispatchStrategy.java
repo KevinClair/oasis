@@ -5,11 +5,13 @@ import com.github.kevin.oasis.services.DispatchResult;
 import com.github.kevin.oasis.services.ExecutorInvokeClient;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -25,6 +27,9 @@ import java.util.concurrent.TimeUnit;
 public class BroadcastRouteDispatchStrategy implements RouteDispatchStrategy {
 
     private final ExecutorInvokeClient executorInvokeClient;
+
+    @Qualifier("triggerExecutor")
+    private final ThreadPoolExecutor triggerExecutor;
 
     @Override
     public String route() {
@@ -52,7 +57,7 @@ public class BroadcastRouteDispatchStrategy implements RouteDispatchStrategy {
                             context.getHandlerName(),
                             context.getTriggerParam()
                     )
-            );
+                    , triggerExecutor);
             futures.add(future);
         }
 
