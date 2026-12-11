@@ -198,4 +198,20 @@ public class SchedulerRuntimeProperties {
 
     /** 错失触发阈值（毫秒）。超过此值视为 misfire，按 misfire_strategy 处理 */
     private long misfireThresholdMs = 60_000L;
+
+    /**
+     * 执行日志看门狗扫描间隔（毫秒）
+     */
+    private long fireLogWatchdogIntervalMs = 30_000L;
+
+    /**
+     * 执行日志看门狗宽限时间（毫秒）。
+     * RUNNING 日志在“任务超时时间 + 该宽限”之后仍未回调，才判定为 TIMEOUT。
+     */
+    private long fireLogWatchdogGraceMs = 60_000L;
+
+    /**
+     * PENDING 日志在无补偿队列记录时，超过该时长（毫秒）判定为下发中断。
+     */
+    private long fireLogPendingDeadlineMs = 300_000L;
 }

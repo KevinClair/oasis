@@ -174,4 +174,29 @@
         ORDER BY update_time DESC
     </select>
 
+    <update id="markTimeoutRunning">
+        UPDATE job_fire_log l
+        INNER JOIN job_info j ON l.job_id = j.id
+        SET l.status = 'TIMEOUT',
+            l.error_message = '执行超时（调度中心判定）',
+            l.finish_time = #{nowMs},
+            l.update_time = NOW()
+        WHERE l.status = 'RUNNING'
+          AND l.trigger_time &lt; #{nowMs}
+          AND l.trigger_time + COALESCE(NULLIF(j.timeout_seconds, 0), 30) * 1000 + #{graceMs} &lt; #{nowMs}
+    </update>
+
+    <update id="markStalePending">
+        UPDATE job_fire_log l
+        SET l.status = 'FAILED',
+            l.error_message = '下发中断（补偿记录缺失）',
+            l.finish_time = #{deadlineMs},
+            l.update_time = NOW()
+        WHERE l.status = 'PENDING'
+          AND l.trigger_time &lt; #{deadlineMs}
+          AND NOT EXISTS (
+              SELECT 1 FROM dispatch_queue d WHERE d.fire_log_id = l.id
+          )
+    </update>
+
 </mapper>

@@ -33,4 +33,10 @@ public interface JobFireLogDao {
 
     /** 查询指定时间之后状态为 FAILED 或 TIMEOUT 的执行日志 */
     List<JobFireLog> selectFailedSince(@Param("since") Long since);
+
+    /** 将超过执行期限仍处于 RUNNING 的日志标记为 TIMEOUT，兜底回调丢失场景 */
+    int markTimeoutRunning(@Param("nowMs") Long nowMs, @Param("graceMs") Long graceMs);
+
+    /** 将长时间 PENDING 且无补偿队列记录的日志标记为 FAILED */
+    int markStalePending(@Param("deadlineMs") Long deadlineMs);
 }
