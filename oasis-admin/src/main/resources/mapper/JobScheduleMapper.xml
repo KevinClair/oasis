@@ -42,6 +42,7 @@
     <update id="updateTriggerStatusByJobIds">
         UPDATE job_schedule
         SET trigger_status = #{status},
+            version = version + 1,
             update_time = NOW()
         WHERE job_id IN
         <foreach collection="jobIds" item="jobId" open="(" separator="," close=")">
@@ -71,7 +72,7 @@
         LIMIT #{limit}
     </select>
 
-    <select id="selectSchedulesInWindow" resultMap="BaseResultMap">
+    <select id="selectSchedulesDueBefore" resultMap="BaseResultMap">
         SELECT id,
                job_id,
                shard_id,
@@ -88,7 +89,7 @@
         LIMIT #{limit}
     </select>
 
-    <select id="selectSchedulesInWindowByShards" resultMap="BaseResultMap">
+    <select id="selectSchedulesDueBeforeByShards" resultMap="BaseResultMap">
         SELECT id, job_id, shard_id, next_trigger_time, misfire_strategy, trigger_status, version, create_time,
         update_time
         FROM job_schedule

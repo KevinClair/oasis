@@ -23,14 +23,16 @@ public interface JobScheduleDao {
                                                  @Param("limit") Integer limit,
                                                  @Param("shardIds") List<Integer> shardIds);
 
-    List<JobSchedule> selectSchedulesInWindow(@Param("startTime") Long startTime,
-                                              @Param("endTime") Long endTime,
-                                              @Param("limit") Integer limit);
+    /**
+     * 查询 next_trigger_time 在 endTime 之前（含逾期未触发）的调度，
+     * 按触发时间升序，供时间轮预加载使用。
+     */
+    List<JobSchedule> selectSchedulesDueBefore(@Param("endTime") Long endTime,
+                                               @Param("limit") Integer limit);
 
-    List<JobSchedule> selectSchedulesInWindowByShards(@Param("startTime") Long startTime,
-                                                      @Param("endTime") Long endTime,
-                                                      @Param("limit") Integer limit,
-                                                      @Param("shardIds") List<Integer> shardIds);
+    List<JobSchedule> selectSchedulesDueBeforeByShards(@Param("endTime") Long endTime,
+                                                       @Param("limit") Integer limit,
+                                                       @Param("shardIds") List<Integer> shardIds);
 
     int claimAndUpdateNextTrigger(@Param("jobId") Long jobId,
                                   @Param("expectedVersion") Long expectedVersion,

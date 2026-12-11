@@ -55,7 +55,7 @@ public class ScheduleTimeWheelDispatcher {
 
         long now = System.currentTimeMillis();
         long end = now + runtimeProperties.getTimeWheelPreloadWindowMs();
-        List<JobSchedule> schedules = selectWindowSchedules(now, end);
+        List<JobSchedule> schedules = selectWindowSchedules(end);
         if (schedules == null || schedules.isEmpty()) {
             return;
         }
@@ -86,16 +86,16 @@ public class ScheduleTimeWheelDispatcher {
         }
     }
 
-    private List<JobSchedule> selectWindowSchedules(long now, long end) {
+    private List<JobSchedule> selectWindowSchedules(long end) {
         int limit = runtimeProperties.getTimeWheelPreloadBatchSize();
         if (runtimeProperties.isShardLeaseEnabled()) {
             List<Integer> ownedShardIds = shardLeaseCoordinator.getOwnedShardIds();
             if (ownedShardIds == null || ownedShardIds.isEmpty()) {
                 return Collections.emptyList();
             }
-            return jobScheduleDao.selectSchedulesInWindowByShards(now, end, limit, ownedShardIds);
+            return jobScheduleDao.selectSchedulesDueBeforeByShards(end, limit, ownedShardIds);
         }
-        return jobScheduleDao.selectSchedulesInWindow(now, end, limit);
+        return jobScheduleDao.selectSchedulesDueBefore(end, limit);
     }
 
     private void processDueTask(ScheduleWheelTask task, long now) {
