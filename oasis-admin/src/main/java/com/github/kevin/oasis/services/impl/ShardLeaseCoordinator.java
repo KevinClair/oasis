@@ -9,6 +9,7 @@ import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DeadlockLoserDataAccessException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -77,9 +78,21 @@ public class ShardLeaseCoordinator {
     @Scheduled(fixedDelayString = "${oasis.scheduler.runtime.scheduler-node-heartbeat-interval-ms:1000}")
     public void refreshNodeStatus() {
         long heartbeatBefore = System.currentTimeMillis() - runtimeProperties.getSchedulerNodeHeartbeatTimeoutMs();
-        int updated = schedulerNodeDao.markOfflineByHeartbeatBefore(heartbeatBefore);
+        int updated = markOfflineWithDeadlockRetry(heartbeatBefore);
         if (updated > 0) {
             log.info("mark offline scheduler nodes done, count={}", updated);
+        }
+    }
+
+    /**
+     * 范围更新与心跳 upsert 并发时偶发 InnoDB 死锁，做一次重试即可收敛。
+     */
+    private int markOfflineWithDeadlockRetry(long heartbeatBefore) {
+        try {
+            return schedulerNodeDao.markOfflineByHeartbeatBefore(heartbeatBefore);
+        } catch (DeadlockLoserDataAccessException e) {
+            log.warn("mark offline scheduler nodes hit deadlock, retrying once");
+            return schedulerNodeDao.markOfflineByHeartbeatBefore(heartbeatBefore);
         }
     }
 
