@@ -31,6 +31,14 @@ public class JwtTokenUtils {
 
     @PostConstruct
     public void init() {
+        if (JwtProperties.DEFAULT_SECRET.equals(jwtProperties.getSecret())) {
+            String message = "JWT 签名密钥仍为内置默认值，生产环境必须通过 oasis.jwt.secret 覆盖";
+            if (jwtProperties.isFailOnDefaultSecret()) {
+                throw new IllegalStateException(message);
+            }
+            log.warn(message);
+        }
+
         byte[] keyBytes = Base64.getDecoder().decode(jwtProperties.getSecret());
         if (keyBytes.length < 32) {
             log.warn("JWT secret key is shorter than 256 bits, consider generating a stronger key");
