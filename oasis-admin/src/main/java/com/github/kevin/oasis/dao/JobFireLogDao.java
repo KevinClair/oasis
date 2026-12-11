@@ -39,4 +39,7 @@ public interface JobFireLogDao {
 
     /** 将长时间 PENDING 且无补偿队列记录的日志标记为 FAILED */
     int markStalePending(@Param("deadlineMs") Long deadlineMs);
+
+    /** 删除指定时间之前的终端状态执行日志，分批执行 */
+    int deleteTerminalBefore(@Param("cutoffMillis") Long cutoffMillis, @Param("limit") Integer limit);
 }

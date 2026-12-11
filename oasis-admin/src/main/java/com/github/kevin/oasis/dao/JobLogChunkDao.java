@@ -15,4 +15,9 @@ public interface JobLogChunkDao {
      * 批量 upsert 日志分片，一次写入一批日志行。
      */
     int upsertBatch(@Param("chunks") List<JobLogChunk> chunks);
+
+    /**
+     * 删除指定时间之前的日志分片，分批执行。
+     */
+    int deleteBefore(@Param("cutoffMillis") Long cutoffMillis, @Param("limit") Integer limit);
 }

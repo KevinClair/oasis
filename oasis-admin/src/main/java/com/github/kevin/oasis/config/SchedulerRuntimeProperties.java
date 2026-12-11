@@ -240,4 +240,24 @@ public class SchedulerRuntimeProperties {
      * 告警通知投递间隔（毫秒）
      */
     private long alarmNotifyIntervalMs = 10_000L;
+
+    /**
+     * 数据保留天数。超过该天数的终端状态数据会被定期清理；<=0 表示关闭自动清理。
+     */
+    private int retentionDays = 30;
+
+    /**
+     * 数据清理任务单批删除的行数
+     */
+    private int retentionCleanupBatchSize = 500;
+
+    /**
+     * 数据清理任务每张表每次最多执行的删除批次数，防止大表积压时清理任务长时间占用调度线程
+     */
+    private int retentionCleanupMaxBatches = 100;
+
+    /**
+     * OFFLINE 状态的执行器节点保留天数
+     */
+    private int offlineNodeRetentionDays = 7;
 }

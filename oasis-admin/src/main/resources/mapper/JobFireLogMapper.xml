@@ -170,7 +170,7 @@
                status, attempt_no, error_message, trace_id, create_time, update_time
         FROM job_fire_log
         WHERE status IN ('FAILED', 'TIMEOUT')
-          AND UNIX_TIMESTAMP(update_time) * 1000 >= #{since}
+          AND update_time &gt;= FROM_UNIXTIME(#{since} / 1000)
         ORDER BY update_time DESC
     </select>
 
@@ -198,5 +198,12 @@
               SELECT 1 FROM dispatch_queue d WHERE d.fire_log_id = l.id
           )
     </update>
+
+    <delete id="deleteTerminalBefore">
+        DELETE FROM job_fire_log
+        WHERE status IN ('SUCCESS', 'FAILED', 'TIMEOUT', 'CANCELLED')
+          AND create_time <![CDATA[ < ]]> FROM_UNIXTIME(#{cutoffMillis} / 1000)
+        LIMIT #{limit}
+    </delete>
 
 </mapper>

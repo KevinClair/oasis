@@ -34,4 +34,7 @@ public interface DispatchQueueDao {
     List<DispatchQueue> selectList(@Param("request") DispatchQueueListRequest request);
 
     Long countList(@Param("request") DispatchQueueListRequest request);
+
+    /** 删除指定时间之前的终态（SUCCESS/DEAD）补偿记录，分批执行 */
+    int deleteTerminalBefore(@Param("cutoffMillis") Long cutoffMillis, @Param("limit") Integer limit);
 }

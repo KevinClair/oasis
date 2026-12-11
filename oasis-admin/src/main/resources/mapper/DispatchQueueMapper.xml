@@ -38,7 +38,7 @@
             next_retry_time = #{nextRetryTime},
             update_time = NOW()
         WHERE status = 'PROCESSING'
-          AND UNIX_TIMESTAMP(update_time) * 1000 <![CDATA[ < ]]> #{stuckBefore}
+          AND update_time <![CDATA[ < ]]> FROM_UNIXTIME(#{stuckBefore} / 1000)
     </update>
 
     <update id="claimProcessing">
@@ -124,5 +124,12 @@
             </if>
         </where>
     </select>
+
+    <delete id="deleteTerminalBefore">
+        DELETE FROM dispatch_queue
+        WHERE status IN ('SUCCESS', 'DEAD')
+          AND create_time <![CDATA[ < ]]> FROM_UNIXTIME(#{cutoffMillis} / 1000)
+        LIMIT #{limit}
+    </delete>
 
 </mapper>

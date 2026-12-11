@@ -21,4 +21,10 @@
             log_content = VALUES(log_content)
     </insert>
 
+    <delete id="deleteBefore">
+        DELETE FROM job_log_chunk
+        WHERE create_time <![CDATA[ < ]]> FROM_UNIXTIME(#{cutoffMillis} / 1000)
+        LIMIT #{limit}
+    </delete>
+
 </mapper>

@@ -18,4 +18,7 @@ public interface ExecutorNodeDao {
     int updateHeartbeat(ExecutorNode node);
 
     int markOfflineByHeartbeatBefore(@Param("heartbeatBefore") Long heartbeatBefore);
+
+    /** 删除长时间处于 OFFLINE 状态的节点记录，分批执行 */
+    int deleteOfflineBefore(@Param("heartbeatBefore") Long heartbeatBefore, @Param("limit") Integer limit);
 }

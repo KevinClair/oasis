@@ -57,4 +57,11 @@
           AND last_heartbeat_time <![CDATA[ < ]]> #{heartbeatBefore}
     </update>
 
+    <delete id="deleteOfflineBefore">
+        DELETE FROM executor_node
+        WHERE status = 'OFFLINE'
+          AND last_heartbeat_time <![CDATA[ < ]]> #{heartbeatBefore}
+        LIMIT #{limit}
+    </delete>
+
 </mapper>
