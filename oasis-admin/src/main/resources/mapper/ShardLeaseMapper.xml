@@ -11,28 +11,30 @@
         <result column="update_time" property="updateTime"/>
     </resultMap>
 
-    <select id="selectByShardId" resultMap="BaseResultMap">
+    <select id="selectAll" resultMap="BaseResultMap">
         SELECT id, shard_id, owner_node_id, lease_expire_at, version, update_time
         FROM shard_lease
-        WHERE shard_id = #{shardId}
+        ORDER BY shard_id ASC
     </select>
 
-    <insert id="insert" parameterType="com.github.kevin.oasis.models.entity.ShardLease" useGeneratedKeys="true" keyProperty="id">
-        INSERT INTO shard_lease (
-            shard_id, owner_node_id, lease_expire_at, version, update_time
-        ) VALUES (
-            #{shardId}, #{ownerNodeId}, #{leaseExpireAt}, #{version}, NOW()
-        )
+    <insert id="insertIgnoreBatch">
+        INSERT IGNORE INTO shard_lease (shard_id, owner_node_id, lease_expire_at, version, update_time)
+        VALUES
+        <foreach collection="shardIds" item="shardId" separator=",">
+            (#{shardId}, #{ownerNodeId}, #{leaseExpireAt}, 0, NOW())
+        </foreach>
     </insert>
 
-    <update id="renewIfOwner">
+    <update id="renewOwnedShards">
         UPDATE shard_lease
         SET lease_expire_at = #{leaseExpireAt},
             version = version + 1,
             update_time = NOW()
-        WHERE shard_id = #{shardId}
-          AND owner_node_id = #{ownerNodeId}
-          AND version = #{expectedVersion}
+        WHERE owner_node_id = #{ownerNodeId}
+          AND shard_id IN
+          <foreach collection="shardIds" item="shardId" open="(" separator="," close=")">
+              #{shardId}
+          </foreach>
     </update>
 
     <update id="takeOverExpired">

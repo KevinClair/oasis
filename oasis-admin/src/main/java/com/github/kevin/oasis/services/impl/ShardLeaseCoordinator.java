@@ -13,8 +13,11 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.net.InetAddress;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -104,14 +107,21 @@ public class ShardLeaseCoordinator {
                 .sorted()
                 .collect(Collectors.toList());
         int nodeCount = sortedNodeIds.size();
-
-        for (int shardId = 0; shardId < runtimeProperties.getShardCount(); shardId++) {
-            String targetNodeId = sortedNodeIds.get(shardId % nodeCount);
-            if (!localNodeId.equals(targetNodeId)) {
-                continue;
-            }
-            tryAcquireOrRenewShard(shardId, now);
+        int localIndex = sortedNodeIds.indexOf(localNodeId);
+        if (localIndex < 0) {
+            // 本节点心跳尚未被集群承认，本轮不参与分片抢占。
+            return;
         }
+
+        List<Integer> targetShardIds = new ArrayList<>();
+        for (int shardId = 0; shardId < runtimeProperties.getShardCount(); shardId++) {
+            if (shardId % nodeCount == localIndex) {
+                targetShardIds.add(shardId);
+            }
+        }
+
+        long expireAt = now + runtimeProperties.getShardLeaseDurationMs();
+        synchronizeShards(targetShardIds, expireAt, now);
 
         ownedShardIds = shardLeaseDao.selectOwnedShardIds(localNodeId, now);
     }
@@ -120,30 +130,33 @@ public class ShardLeaseCoordinator {
         return ownedShardIds;
     }
 
-    private void tryAcquireOrRenewShard(int shardId, long now) {
-        long expireAt = now + runtimeProperties.getShardLeaseDurationMs();
-        ShardLease lease = shardLeaseDao.selectByShardId(shardId);
-        if (lease == null) {
-            try {
-                shardLeaseDao.insert(ShardLease.builder()
-                        .shardId(shardId)
-                        .ownerNodeId(localNodeId)
-                        .leaseExpireAt(expireAt)
-                        .version(0L)
-                        .build());
-            } catch (Exception ignore) {
-                // 并发插入冲突属于正常竞争，下一轮继续尝试即可。
+    /**
+     * 一次全量查询 + 最多三条批量语句完成分片同步，避免逐分片 N+1 打库：
+     * 1) 批量续租仍属于本节点的分片；
+     * 2) 批量插入缺失分片（INSERT IGNORE 处理并发竞争）；
+     * 3) 仅对已过期且由他节点持有的分片逐条 CAS 接管（仅在节点故障时发生）。
+     */
+    private void synchronizeShards(List<Integer> targetShardIds, long expireAt, long now) {
+        Map<Integer, ShardLease> leaseMap = shardLeaseDao.selectAll().stream()
+                .collect(Collectors.toMap(ShardLease::getShardId, Function.identity()));
+
+        shardLeaseDao.renewOwnedShards(localNodeId, expireAt, targetShardIds);
+
+        List<Integer> missingShards = targetShardIds.stream()
+                .filter(shardId -> !leaseMap.containsKey(shardId))
+                .collect(Collectors.toList());
+        if (!missingShards.isEmpty()) {
+            shardLeaseDao.insertIgnoreBatch(missingShards, localNodeId, expireAt);
+        }
+
+        for (int shardId : targetShardIds) {
+            ShardLease lease = leaseMap.get(shardId);
+            if (lease == null || localNodeId.equals(lease.getOwnerNodeId())) {
+                continue;
             }
-            return;
-        }
-
-        if (localNodeId.equals(lease.getOwnerNodeId())) {
-            shardLeaseDao.renewIfOwner(shardId, localNodeId, expireAt, lease.getVersion());
-            return;
-        }
-
-        if (lease.getLeaseExpireAt() < now) {
-            shardLeaseDao.takeOverExpired(shardId, localNodeId, expireAt, now, lease.getVersion());
+            if (lease.getLeaseExpireAt() < now) {
+                shardLeaseDao.takeOverExpired(shardId, localNodeId, expireAt, now, lease.getVersion());
+            }
         }
     }
 
