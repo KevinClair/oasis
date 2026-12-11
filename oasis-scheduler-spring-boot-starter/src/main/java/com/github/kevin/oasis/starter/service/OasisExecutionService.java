@@ -34,6 +34,16 @@ public class OasisExecutionService {
         return t;
     });
 
+    /**
+     * 超时守护线程池：到点向正在执行 handler 的工作线程发送中断信号，
+     * 避免在 worker 池内嵌套提交等待导致自我死锁。
+     */
+    private final ScheduledExecutorService timeoutScheduler = Executors.newScheduledThreadPool(2, r -> {
+        Thread t = new Thread(r, "oasis-timeout");
+        t.setDaemon(true);
+        return t;
+    });
+
     private synchronized ExecutorService worker() {
         if (worker == null) {
             worker = new ThreadPoolExecutor(
@@ -56,6 +66,13 @@ public class OasisExecutionService {
         try {
             worker().submit(() -> execute(request));
             return true;
+        } catch (RejectedExecutionException e) {
+            // 队列已满：明确回执失败，避免执行日志永久停留在 RUNNING 状态。
+            log.warn("worker queue full, reject invoke, fireLogId={}", request.getFireLogId());
+            doCallback(request, new OasisJobContext(
+                    request.getFireLogId(), request.getAttemptNo(), request.getTriggerParam()),
+                    "FAILED", "执行器任务队列已满");
+            return false;
         } catch (Exception e) {
             log.error("submit invoke task failed, fireLogId={}", request.getFireLogId(), e);
             return false;
@@ -84,34 +101,31 @@ public class OasisExecutionService {
         int timeoutSec = request.getTimeoutSeconds() != null && request.getTimeoutSeconds() > 0
                 ? request.getTimeoutSeconds() : 30;
 
-        Future<?> future = worker().submit(() -> {
-            try {
-                return handler.execute(context);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                return OasisJobResult.builder().success(false).retryable(false)
-                        .message("执行超时被中断").build();
-            } catch (Exception e) {
-                return OasisJobResult.builder().success(false).retryable(false)
-                        .message(e.getMessage()).build();
-            }
-        });
-
+        // 当前 worker 线程直接执行 handler，由 timeoutScheduler 到点发中断，
+        // 不再向同一线程池嵌套提交并阻塞等待（原实现会在满载时自我死锁）。
+        long startMs = System.currentTimeMillis();
+        Thread currentThread = Thread.currentThread();
+        ScheduledFuture<?> timeoutGuard = timeoutScheduler.schedule(currentThread::interrupt, timeoutSec, TimeUnit.SECONDS);
+        OasisJobResult result;
         try {
-            OasisJobResult result = (OasisJobResult) future.get(timeoutSec, TimeUnit.SECONDS);
-            if (!result.isSuccess()) {
-                status = "FAILED";
-                errMsg = result.getMessage();
-            }
-        } catch (TimeoutException e) {
-            future.cancel(true);
+            result = handler.execute(context);
+        } catch (InterruptedException e) {
+            result = OasisJobResult.builder().success(false).retryable(false).message("执行超时被中断").build();
+        } catch (Exception e) {
+            result = OasisJobResult.builder().success(false).retryable(false).message(e.getMessage()).build();
+        } finally {
+            timeoutGuard.cancel(false);
+        }
+
+        boolean interrupted = Thread.interrupted();
+        boolean exceeded = System.currentTimeMillis() - startMs > timeoutSec * 1000L;
+        if (interrupted || exceeded) {
             status = "TIMEOUT";
             errMsg = "执行超时，超过 " + timeoutSec + " 秒";
             log.warn("handler execution timed out, fireLogId={}, timeout={}s", request.getFireLogId(), timeoutSec);
-        } catch (Exception e) {
+        } else if (!result.isSuccess()) {
             status = "FAILED";
-            errMsg = e.getMessage();
-            log.error("execute handler failed, fireLogId={}", request.getFireLogId(), e);
+            errMsg = result.getMessage();
         }
 
         doCallback(request, context, status, errMsg);
@@ -162,5 +176,6 @@ public class OasisExecutionService {
             worker.shutdown();
         }
         callbackPool.shutdown();
+        timeoutScheduler.shutdown();
     }
 }
