@@ -7,13 +7,19 @@ import com.github.kevin.oasis.models.vo.executor.ExecutorInvokeRequest;
 import com.github.kevin.oasis.services.DispatchResult;
 import com.github.kevin.oasis.services.ExecutorInvokeClient;
 import com.github.kevin.oasis.utils.HmacSignatureUtil;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.hc.client5.http.config.RequestConfig;
+import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
+import org.apache.hc.client5.http.impl.classic.HttpClientBuilder;
+import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManager;
+import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuilder;
+import org.apache.hc.core5.util.Timeout;
+import org.apache.hc.core5.util.TimeValue;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.http.client.HttpComponentsClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestTemplate;
 
@@ -27,20 +33,29 @@ import java.util.concurrent.*;
  */
 @Component
 @Slf4j
-@RequiredArgsConstructor
 public class ExecutorInvokeClientImpl implements ExecutorInvokeClient {
-
-    private static final int IO_POOL_SIZE = 16;
 
     private final SchedulerRuntimeProperties runtimeProperties;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     private volatile RestTemplate restTemplate;
-    private final ExecutorService ioPool = Executors.newFixedThreadPool(IO_POOL_SIZE, r -> {
-        Thread t = new Thread(r, "oasis-invoke-io");
-        t.setDaemon(true);
-        return t;
-    });
+    private final ExecutorService ioPool;
+
+    public ExecutorInvokeClientImpl(SchedulerRuntimeProperties runtimeProperties) {
+        this.runtimeProperties = runtimeProperties;
+        this.ioPool = new ThreadPoolExecutor(
+                Math.max(16, runtimeProperties.getInvokePoolSize()),
+                Math.max(32, runtimeProperties.getInvokePoolSize() * 2),
+                60L, TimeUnit.SECONDS,
+                new LinkedBlockingQueue<>(4096),
+                r -> {
+                    Thread t = new Thread(r, "oasis-invoke-io");
+                    t.setDaemon(true);
+                    return t;
+                },
+                new ThreadPoolExecutor.CallerRunsPolicy()
+        );
+    }
 
     @Override
     public DispatchResult invoke(String address, Application app, Long fireLogId,
@@ -112,9 +127,22 @@ public class ExecutorInvokeClientImpl implements ExecutorInvokeClient {
         }
         synchronized (this) {
             if (restTemplate == null) {
-                SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
-                requestFactory.setConnectTimeout(runtimeProperties.getInvokeConnectTimeoutMs());
-                requestFactory.setReadTimeout(runtimeProperties.getInvokeReadTimeoutMs());
+                PoolingHttpClientConnectionManager connectionManager = PoolingHttpClientConnectionManagerBuilder.create()
+                        .setMaxConnTotal(runtimeProperties.getInvokeHttpMaxConnections())
+                        .setMaxConnPerRoute(runtimeProperties.getInvokeHttpMaxConnectionsPerRoute())
+                        .build();
+                RequestConfig requestConfig = RequestConfig.custom()
+                        .setConnectionRequestTimeout(Timeout.ofMilliseconds(runtimeProperties.getInvokeConnectTimeoutMs()))
+                        .setConnectTimeout(Timeout.ofMilliseconds(runtimeProperties.getInvokeConnectTimeoutMs()))
+                        .setResponseTimeout(Timeout.ofMilliseconds(runtimeProperties.getInvokeReadTimeoutMs()))
+                        .build();
+                CloseableHttpClient httpClient = HttpClientBuilder.create()
+                        .setConnectionManager(connectionManager)
+                        .setDefaultRequestConfig(requestConfig)
+                        .evictExpiredConnections()
+                        .evictIdleConnections(TimeValue.ofSeconds(30))
+                        .build();
+                HttpComponentsClientHttpRequestFactory requestFactory = new HttpComponentsClientHttpRequestFactory(httpClient);
                 restTemplate = new RestTemplate(requestFactory);
             }
         }

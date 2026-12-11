@@ -147,6 +147,22 @@ public class SchedulerRuntimeProperties {
     private int invokeReadTimeoutMs = 5000;
 
     /**
+     * 执行器下发 IO 线程池核心大小。
+     * 触发线程池 + 重试线程池会并发等待下发结果，IO 池需足够大以匹配峰值并发。
+     */
+    private int invokePoolSize = 64;
+
+    /**
+     * 执行器下发 HTTP 连接池最大连接数
+     */
+    private int invokeHttpMaxConnections = 200;
+
+    /**
+     * 执行器下发 HTTP 连接池每路由最大连接数
+     */
+    private int invokeHttpMaxConnectionsPerRoute = 100;
+
+    /**
      * 执行器默认 context path
      */
     private String executorContextPath = "/oasis-executor";
