@@ -13,11 +13,15 @@ import com.github.kevin.oasis.services.DispatchResult;
 import com.github.kevin.oasis.services.ExecutorDispatchService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -36,7 +40,15 @@ public class DispatchRetryService {
     private final JobFireLogDao jobFireLogDao;
     private final ExecutorDispatchService executorDispatchService;
 
+    @Qualifier("retryExecutor")
+    private final ThreadPoolExecutor retryExecutor;
+
     private final ObjectMapper objectMapper = new ObjectMapper();
+
+    /**
+     * 每个应用的并发限流信号量，key 为 appCode。
+     */
+    private final ConcurrentHashMap<String, Semaphore> appPermits = new ConcurrentHashMap<>();
 
     @Scheduled(fixedDelayString = "${oasis.scheduler.runtime.dispatch-retry-interval-ms:1000}")
     public void retryDispatchQueue() {
@@ -56,9 +68,11 @@ public class DispatchRetryService {
 
         // 批量加载 JobInfo，避免 N+1 查询
         Map<Long, JobInfo> jobInfoMap = batchLoadJobInfoFromQueues(dueRecords);
+        // 并发消费：队列记录已通过 claimProcessing 做 CAS 抢占，不会重复下发。
+        // PROCESSING 悬挂由 recoverStuckProcessing 兜底，不会因并发而丢任务。
         for (DispatchQueue queue : dueRecords) {
             JobInfo jobInfo = jobInfoMap.get(queue.getJobId());
-            processSingleRecord(queue, now, jobInfo);
+            retryExecutor.execute(() -> processSingleRecord(queue, now, jobInfo));
         }
     }
 
@@ -92,8 +106,18 @@ public class DispatchRetryService {
                 return;
             }
 
-            int attemptNo = queue.getRetryCount() + 2;
-            DispatchResult result = executorDispatchService.dispatch(jobInfo, queue.getFireLogId(), attemptNo, payload.getTriggerParam());
+            String appCode = jobInfo.getAppCode() == null ? "" : jobInfo.getAppCode();
+            Semaphore appPermit = appPermits.computeIfAbsent(appCode,
+                    code -> new Semaphore(Math.max(1, runtimeProperties.getRetryMaxConcurrentPerApp()), true));
+            appPermit.acquire();
+            int attemptNo;
+            DispatchResult result;
+            try {
+                attemptNo = queue.getRetryCount() + 2;
+                result = executorDispatchService.dispatch(jobInfo, queue.getFireLogId(), attemptNo, payload.getTriggerParam());
+            } finally {
+                appPermit.release();
+            }
 
             if (result.isSuccess()) {
                 onRetrySuccess(queue, attemptNo, result);

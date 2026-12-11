@@ -203,6 +203,11 @@ public class SchedulerRuntimeProperties {
     private int dispatchRetryBatchSize = 100;
 
     /**
+     * 重试下发时同一应用允许的最大并发数，避免单个应用的失败风暴打垮其执行器
+     */
+    private int retryMaxConcurrentPerApp = 4;
+
+    /**
      * 重试基础退避时长（毫秒）
      */
     private long dispatchRetryBackoffMs = 3000L;
