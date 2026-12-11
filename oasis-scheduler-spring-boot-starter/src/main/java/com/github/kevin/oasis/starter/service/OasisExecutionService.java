@@ -11,6 +11,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import java.net.InetAddress;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.*;
 
 /**
@@ -135,15 +137,13 @@ public class OasisExecutionService {
     private void doCallback(ExecutorInvokeRequest request, OasisJobContext context, String status, String errMsg) {
         callbackPool.execute(() -> {
             try {
-                int seq = 1;
-                for (OasisJobContext.LogLine line : context.getLogs()) {
-                    oasisAdminClient.callbackLog(ExecutorCallbackLogRequest.builder()
-                            .fireLogId(request.getFireLogId())
-                            .seqNo(seq++)
-                            .logTime(line.time())
-                            .logContent(line.content())
-                            .build());
-                }
+                uploadLogsInBatches(request, context);
+            } catch (Exception e) {
+                // 日志上传失败不阻断结果回调，失败日志直接丢弃并记录。
+                log.error("callback logs failed, fireLogId={}", request.getFireLogId(), e);
+            }
+
+            try {
                 oasisAdminClient.callbackResult(ExecutorCallbackResultRequest.builder()
                         .fireLogId(request.getFireLogId())
                         .attemptNo(request.getAttemptNo())
@@ -156,6 +156,38 @@ public class OasisExecutionService {
                 log.error("callback failed, fireLogId={}", request.getFireLogId(), e);
             }
         });
+    }
+
+    /**
+     * 按批量大小分片上传执行日志，避免逐行一次 HTTP。
+     */
+    private void uploadLogsInBatches(ExecutorInvokeRequest request, OasisJobContext context) {
+        List<OasisJobContext.LogLine> lines = context.getLogs();
+        if (lines == null || lines.isEmpty()) {
+            return;
+        }
+
+        int batchSize = Math.max(10, properties.getCallback().getBatchSize());
+        int seq = 1;
+        for (int start = 0; start < lines.size(); start += batchSize) {
+            List<ExecutorCallbackLogBatchRequest.LogLine> batch = new ArrayList<>(Math.min(batchSize, lines.size() - start));
+            for (int i = start; i < Math.min(start + batchSize, lines.size()); i++) {
+                OasisJobContext.LogLine line = lines.get(i);
+                batch.add(ExecutorCallbackLogBatchRequest.LogLine.builder()
+                        .seqNo(seq++)
+                        .logTime(line.time())
+                        .logContent(line.content())
+                        .build());
+            }
+
+            boolean ok = oasisAdminClient.callbackLogBatch(ExecutorCallbackLogBatchRequest.builder()
+                    .fireLogId(request.getFireLogId())
+                    .logs(batch)
+                    .build());
+            if (!ok) {
+                throw new IllegalStateException("admin rejected log batch, fireLogId=" + request.getFireLogId());
+            }
+        }
     }
 
     private String localAddress() {

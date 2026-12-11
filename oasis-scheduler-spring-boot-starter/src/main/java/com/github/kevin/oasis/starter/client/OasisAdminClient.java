@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.kevin.oasis.starter.autoconfigure.OasisSchedulerProperties;
 import com.github.kevin.oasis.starter.model.ExecutorCallbackLogRequest;
+import com.github.kevin.oasis.starter.model.ExecutorCallbackLogBatchRequest;
 import com.github.kevin.oasis.starter.model.ExecutorCallbackResultRequest;
 import com.github.kevin.oasis.starter.model.ExecutorHeartbeatRequest;
 import com.github.kevin.oasis.starter.model.ExecutorRegisterRequest;
@@ -46,6 +47,10 @@ public class OasisAdminClient {
 
     public boolean callbackLog(ExecutorCallbackLogRequest request) {
         return post("/executor/callback/log", request);
+    }
+
+    public boolean callbackLogBatch(ExecutorCallbackLogBatchRequest request) {
+        return post("/executor/callback/log/batch", request);
     }
 
     private boolean post(String path, Object body) {

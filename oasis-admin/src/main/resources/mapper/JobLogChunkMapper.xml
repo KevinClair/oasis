@@ -10,4 +10,15 @@
             log_content = VALUES(log_content)
     </insert>
 
+    <insert id="upsertBatch">
+        INSERT INTO job_log_chunk (fire_log_id, seq_no, log_time, log_content, create_time)
+        VALUES
+        <foreach collection="chunks" item="chunk" separator=",">
+            (#{chunk.fireLogId}, #{chunk.seqNo}, #{chunk.logTime}, #{chunk.logContent}, NOW())
+        </foreach>
+        ON DUPLICATE KEY UPDATE
+            log_time = VALUES(log_time),
+            log_content = VALUES(log_content)
+    </insert>
+
 </mapper>

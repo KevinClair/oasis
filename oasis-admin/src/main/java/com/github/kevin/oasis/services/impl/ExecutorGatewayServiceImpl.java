@@ -10,6 +10,7 @@ import com.github.kevin.oasis.models.entity.Application;
 import com.github.kevin.oasis.models.entity.ExecutorNode;
 import com.github.kevin.oasis.models.entity.JobFireLog;
 import com.github.kevin.oasis.models.entity.JobLogChunk;
+import com.github.kevin.oasis.models.vo.executor.ExecutorCallbackLogBatchRequest;
 import com.github.kevin.oasis.models.vo.executor.ExecutorCallbackLogRequest;
 import com.github.kevin.oasis.models.vo.executor.ExecutorCallbackResultRequest;
 import com.github.kevin.oasis.models.vo.executor.ExecutorHeartbeatRequest;
@@ -19,6 +20,9 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+import java.util.stream.Collectors;
 
 /**
  * 执行器网关服务
@@ -31,6 +35,11 @@ public class ExecutorGatewayServiceImpl implements ExecutorGatewayService {
     private static final String STATUS_SUCCESS = "SUCCESS";
     private static final String STATUS_FAILED = "FAILED";
     private static final String STATUS_TIMEOUT = "TIMEOUT";
+
+    /**
+     * 单批日志回调允许的最大行数，防止恶意或故障应用一次推送超大请求体。
+     */
+    private static final int MAX_BATCH_LINES = 500;
 
     private final ApplicationDao applicationDao;
     private final ExecutorNodeDao executorNodeDao;
@@ -131,6 +140,30 @@ public class ExecutorGatewayServiceImpl implements ExecutorGatewayService {
                 .logContent(request.getLogContent())
                 .build();
         return jobLogChunkDao.upsert(chunk) > 0;
+    }
+
+    @Override
+    public boolean callbackLogBatch(String appCode, ExecutorCallbackLogBatchRequest request) {
+        verifyFireLogOwnership(appCode, request.getFireLogId());
+
+        List<ExecutorCallbackLogBatchRequest.LogLine> lines = request.getLogs();
+        if (lines == null || lines.isEmpty()) {
+            return true;
+        }
+        if (lines.size() > MAX_BATCH_LINES) {
+            throw new BusinessException(ResponseStatusEnums.FAIL.getCode(),
+                    "单批日志行数超过上限 " + MAX_BATCH_LINES);
+        }
+
+        List<JobLogChunk> chunks = lines.stream()
+                .map(line -> JobLogChunk.builder()
+                        .fireLogId(request.getFireLogId())
+                        .seqNo(line.getSeqNo())
+                        .logTime(line.getLogTime())
+                        .logContent(line.getLogContent())
+                        .build())
+                .collect(Collectors.toList());
+        return jobLogChunkDao.upsertBatch(chunks) > 0;
     }
 
     private void verifyApplication(String appCode, String appKey) {
