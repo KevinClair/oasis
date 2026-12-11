@@ -13,9 +13,11 @@ import com.github.kevin.oasis.services.ExecutorDispatchService;
 import com.github.kevin.oasis.services.JobTriggerExecutorService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import jakarta.annotation.PostConstruct;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.List;
 import java.util.UUID;
@@ -39,8 +41,16 @@ public class JobTriggerExecutorServiceImpl implements JobTriggerExecutorService 
     private final SchedulerRuntimeProperties runtimeProperties;
     @Qualifier("triggerExecutor")
     private final ThreadPoolExecutor triggerExecutor;
+    private final PlatformTransactionManager transactionManager;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
+
+    private TransactionTemplate transactionTemplate;
+
+    @PostConstruct
+    public void init() {
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
+    }
 
     @Override
     public void triggerAsync(JobInfo jobInfo, String triggerType, String triggerParam, Integer attemptNo) {
@@ -56,49 +66,66 @@ public class JobTriggerExecutorServiceImpl implements JobTriggerExecutorService 
         });
     }
 
+    /**
+     * 触发流程拆分为三段：
+     * <ul>
+     *   <li>阶段 A（短事务）：阻塞策略检查 + 落 PENDING 执行日志；</li>
+     *   <li>阶段 B（无事务）：执行器 HTTP 下发，可阻塞最长读超时时间，不占用数据库连接；</li>
+     *   <li>阶段 C（短事务）：更新执行日志状态 + 失败时入补偿重试队列。</li>
+     * </ul>
+     */
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public Long trigger(JobInfo jobInfo, String triggerType, String triggerParam, Integer attemptNo) {
         int realAttempt = attemptNo == null || attemptNo <= 0 ? 1 : attemptNo;
 
-        // 阻塞策略检查：仅在非重试 attempt 时检查（retry 由 DispatchRetryService 驱动，已持有 fireLog）
-        if (realAttempt == 1) {
-            Long blocked = applyBlockStrategy(jobInfo);
-            if (blocked == null) {
-                // DISCARD_LATER：跳过本次触发
-                return null;
+        // 阶段 A：短事务内完成阻塞策略检查与执行日志落库
+        Long fireLogId = transactionTemplate.execute(status -> {
+            if (realAttempt == 1) {
+                Long blocked = applyBlockStrategy(jobInfo);
+                if (blocked == null) {
+                    // DISCARD_LATER：跳过本次触发
+                    return null;
+                }
             }
+
+            JobFireLog log = JobFireLog.builder()
+                    .jobId(jobInfo.getId())
+                    .triggerTime(System.currentTimeMillis())
+                    .triggerType(triggerType)
+                    .status("PENDING")
+                    .attemptNo(realAttempt)
+                    .traceId(UUID.randomUUID().toString().replace("-", ""))
+                    .build();
+            jobFireLogDao.insert(log);
+            return log.getId();
+        });
+        if (fireLogId == null) {
+            return null;
         }
 
-        // 先落执行主日志
-        JobFireLog log = JobFireLog.builder()
-                .jobId(jobInfo.getId())
-                .triggerTime(System.currentTimeMillis())
-                .triggerType(triggerType)
-                .status("PENDING")
-                .attemptNo(realAttempt)
-                .traceId(UUID.randomUUID().toString().replace("-", ""))
-                .build();
-        jobFireLogDao.insert(log);
+        // 阶段 B：网络下发，无事务
+        DispatchResult dispatchResult = executorDispatchService.dispatch(jobInfo, fireLogId, realAttempt, triggerParam);
 
-        DispatchResult dispatchResult = executorDispatchService.dispatch(jobInfo, log.getId(), realAttempt, triggerParam);
-        boolean enqueueRetry = shouldEnqueueRetry(jobInfo, dispatchResult);
+        // 阶段 C：短事务内更新状态并入队补偿
+        transactionTemplate.executeWithoutResult(status -> {
+            boolean enqueueRetry = shouldEnqueueRetry(jobInfo, dispatchResult);
 
-        JobFireLog dispatchLog = JobFireLog.builder()
-                .id(log.getId())
-                .attemptNo(realAttempt)
-                .executorAddress(dispatchResult.getExecutorAddress())
-                .status(dispatchResult.isSuccess() ? "RUNNING" : (enqueueRetry ? "PENDING" : "FAILED"))
-                .errorMessage(dispatchResult.getErrorMessage())
-                .finishTime(dispatchResult.isSuccess() || enqueueRetry ? null : System.currentTimeMillis())
-                .build();
-        jobFireLogDao.updateDispatch(dispatchLog);
+            JobFireLog dispatchLog = JobFireLog.builder()
+                    .id(fireLogId)
+                    .attemptNo(realAttempt)
+                    .executorAddress(dispatchResult.getExecutorAddress())
+                    .status(dispatchResult.isSuccess() ? "RUNNING" : (enqueueRetry ? "PENDING" : "FAILED"))
+                    .errorMessage(dispatchResult.getErrorMessage())
+                    .finishTime(dispatchResult.isSuccess() || enqueueRetry ? null : System.currentTimeMillis())
+                    .build();
+            jobFireLogDao.updateDispatch(dispatchLog);
 
-        if (enqueueRetry) {
-            enqueueRetryRecord(jobInfo, log.getId(), realAttempt, dispatchResult, triggerParam);
-        }
+            if (enqueueRetry) {
+                enqueueRetryRecord(jobInfo, fireLogId, realAttempt, dispatchResult, triggerParam);
+            }
+        });
 
-        return log.getId();
+        return fireLogId;
     }
 
     /**
