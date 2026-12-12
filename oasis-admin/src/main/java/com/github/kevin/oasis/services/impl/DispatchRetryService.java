@@ -93,7 +93,23 @@ public class DispatchRetryService {
                 return;
             }
 
-            DispatchRetryPayload payload = parsePayload(queue.getPayload());
+            DispatchRetryPayload payload;
+            try {
+                payload = parsePayload(queue.getPayload());
+            } catch (Exception e) {
+                // 载荷损坏永远无法重试成功：直接判死，避免 PROCESSING→超时恢复→再失败 的无限循环。
+                log.error("dispatch retry payload corrupted, mark dead, queueId={}", queue.getId(), e);
+                markDeadWithCompensation(queue, DispatchRetryPayload.builder().maxRetry(0).build(),
+                        "重试载荷损坏: " + e.getMessage());
+                jobFireLogDao.updateDispatch(JobFireLog.builder()
+                        .id(queue.getFireLogId())
+                        .status("FAILED")
+                        .attemptNo(queue.getRetryCount() + 1)
+                        .errorMessage("重试载荷损坏")
+                        .finishTime(System.currentTimeMillis())
+                        .build());
+                return;
+            }
             if (jobInfo == null) {
                 markDeadWithCompensation(queue, payload, "任务不存在");
                 jobFireLogDao.updateDispatch(JobFireLog.builder()
@@ -106,10 +122,34 @@ public class DispatchRetryService {
                 return;
             }
 
+            // 下发前检查执行日志终态：上次下发可能超时但执行器实际已接受并回调成功，
+            // 此时跳过重试避免任务被重复执行；被 COVER_EARLY 取消的日志同样不再重试。
+            JobFireLog fireLog = jobFireLogDao.selectById(queue.getFireLogId());
+            if (fireLog != null && "SUCCESS".equals(fireLog.getStatus())) {
+                log.info("fire log already SUCCESS, skip retry, queueId={}, fireLogId={}",
+                        queue.getId(), queue.getFireLogId());
+                dispatchQueueDao.markSuccess(queue.getId());
+                return;
+            }
+            if (fireLog != null && "CANCELLED".equals(fireLog.getStatus())) {
+                log.info("fire log cancelled, stop retry, queueId={}, fireLogId={}",
+                        queue.getId(), queue.getFireLogId());
+                markDeadWithCompensation(queue, payload, "执行日志已取消");
+                return;
+            }
+
             String appCode = jobInfo.getAppCode() == null ? "" : jobInfo.getAppCode();
             Semaphore appPermit = appPermits.computeIfAbsent(appCode,
                     code -> new Semaphore(Math.max(1, runtimeProperties.getRetryMaxConcurrentPerApp()), true));
-            appPermit.acquire();
+            try {
+                appPermit.acquire();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                // 优雅停机：释放抢占并按基础退避重新入队，避免记录悬挂到超时恢复。
+                dispatchQueueDao.reschedule(queue.getId(), queue.getRetryCount(),
+                        now + runtimeProperties.getDispatchRetryBackoffMs(), queue.getPayload());
+                return;
+            }
             int attemptNo;
             DispatchResult result;
             try {

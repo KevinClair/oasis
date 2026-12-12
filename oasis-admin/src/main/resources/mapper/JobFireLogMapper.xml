@@ -115,6 +115,12 @@
         WHERE id = #{id}
     </select>
 
+    <!--
+        结果回调原子状态守卫：
+        1) SUCCESS 为最终态，任何后续更新不得覆盖；
+        2) 旧 attempt 的迟到回调不得覆盖新 attempt；
+        3) 同 attempt 仅在非终态（PENDING/RUNNING）时可推进，终态重复回调按幂等处理（影响行数为 0）。
+    -->
     <update id="updateResult">
         UPDATE job_fire_log
         SET status = #{log.status},
@@ -124,8 +130,18 @@
             error_message = #{log.errorMessage},
             update_time = NOW()
         WHERE id = #{log.id}
+          AND status != 'SUCCESS'
+          AND (
+              attempt_no &lt; #{log.attemptNo}
+              OR (attempt_no = #{log.attemptNo} AND status NOT IN ('SUCCESS', 'FAILED', 'TIMEOUT', 'CANCELLED'))
+          )
     </update>
 
+    <!--
+        下发状态更新原子守卫：执行器可能在 dispatch 返回前就完成回调，
+        阶段 C / 重试更新不得把已终态（尤其 SUCCESS）的同 attempt 日志覆盖回 RUNNING/PENDING。
+        更高 attempt 的重试推进允许覆盖旧 attempt 的失败终态，但 SUCCESS 永远不可覆盖。
+    -->
     <update id="updateDispatch">
         UPDATE job_fire_log
         SET status = #{log.status},
@@ -135,6 +151,11 @@
             finish_time = #{log.finishTime},
             update_time = NOW()
         WHERE id = #{log.id}
+          AND status != 'SUCCESS'
+          AND (
+              attempt_no &lt; #{log.attemptNo}
+              OR (attempt_no = #{log.attemptNo} AND status NOT IN ('SUCCESS', 'FAILED', 'TIMEOUT', 'CANCELLED'))
+          )
     </update>
 
     <select id="selectAppCodeByFireLogId" resultType="string">
@@ -171,7 +192,8 @@
         FROM job_fire_log
         WHERE status IN ('FAILED', 'TIMEOUT')
           AND update_time &gt;= FROM_UNIXTIME(#{since} / 1000)
-        ORDER BY update_time DESC
+        ORDER BY update_time ASC, id ASC
+        LIMIT #{limit}
     </select>
 
     <update id="markTimeoutRunning">
@@ -182,8 +204,7 @@
             l.finish_time = #{nowMs},
             l.update_time = NOW()
         WHERE l.status = 'RUNNING'
-          AND l.trigger_time &lt; #{nowMs}
-          AND l.trigger_time + COALESCE(NULLIF(j.timeout_seconds, 0), 30) * 1000 + #{graceMs} &lt; #{nowMs}
+          AND UNIX_TIMESTAMP(l.update_time) * 1000 + COALESCE(NULLIF(j.timeout_seconds, 0), 30) * 1000 + #{graceMs} &lt; #{nowMs}
     </update>
 
     <update id="markStalePending">

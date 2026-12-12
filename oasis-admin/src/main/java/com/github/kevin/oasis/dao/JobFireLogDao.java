@@ -35,7 +35,7 @@ public interface JobFireLogDao {
     int cancelRunningByJobId(@Param("jobId") Long jobId);
 
     /** 查询指定时间之后状态为 FAILED 或 TIMEOUT 的执行日志 */
-    List<JobFireLog> selectFailedSince(@Param("since") Long since);
+    List<JobFireLog> selectFailedSince(@Param("since") Long since, @Param("limit") int limit);
 
     /** 将超过执行期限仍处于 RUNNING 的日志标记为 TIMEOUT，兜底回调丢失场景 */
     int markTimeoutRunning(@Param("nowMs") Long nowMs, @Param("graceMs") Long graceMs);

@@ -16,6 +16,7 @@ import com.github.kevin.oasis.models.vo.executor.ExecutorCallbackResultRequest;
 import com.github.kevin.oasis.models.vo.executor.ExecutorHeartbeatRequest;
 import com.github.kevin.oasis.models.vo.executor.ExecutorRegisterRequest;
 import com.github.kevin.oasis.services.ExecutorGatewayService;
+import com.github.kevin.oasis.utils.HmacSignatureUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -35,6 +36,10 @@ public class ExecutorGatewayServiceImpl implements ExecutorGatewayService {
     private static final String STATUS_SUCCESS = "SUCCESS";
     private static final String STATUS_FAILED = "FAILED";
     private static final String STATUS_TIMEOUT = "TIMEOUT";
+    private static final String STATUS_CANCELLED = "CANCELLED";
+
+    /** 执行器允许回调的结果状态白名单，防止任意字符串污染状态机。 */
+    private static final java.util.Set<String> ALLOWED_CALLBACK_STATUS = java.util.Set.of(STATUS_SUCCESS, STATUS_FAILED, STATUS_TIMEOUT);
 
     /**
      * 单批日志回调允许的最大行数，防止恶意或故障应用一次推送超大请求体。
@@ -105,6 +110,10 @@ public class ExecutorGatewayServiceImpl implements ExecutorGatewayService {
             throw new BusinessException(ResponseStatusEnums.FAIL.getCode(), "执行日志不存在");
         }
 
+        if (!ALLOWED_CALLBACK_STATUS.contains(request.getStatus())) {
+            throw new BusinessException(ResponseStatusEnums.FAIL.getCode(), "非法的结果状态: " + request.getStatus());
+        }
+
         int incomingAttempt = request.getAttemptNo() == null ? 1 : request.getAttemptNo();
         int currentAttempt = current.getAttemptNo() == null ? 1 : current.getAttemptNo();
         if (incomingAttempt < currentAttempt) {
@@ -113,8 +122,9 @@ public class ExecutorGatewayServiceImpl implements ExecutorGatewayService {
                     request.getFireLogId(), incomingAttempt, currentAttempt);
             return true;
         }
-        if (incomingAttempt == currentAttempt && isTerminalStatus(current.getStatus())) {
-            // 同 attempt 的重复回调按幂等处理。
+        if (STATUS_SUCCESS.equals(current.getStatus())
+                || (incomingAttempt == currentAttempt && isTerminalStatus(current.getStatus()))) {
+            // SUCCESS 为最终态；同 attempt 的重复回调按幂等处理。
             return true;
         }
 
@@ -126,7 +136,10 @@ public class ExecutorGatewayServiceImpl implements ExecutorGatewayService {
                 .executorAddress(request.getExecutorAddress())
                 .errorMessage(request.getErrorMessage())
                 .build();
-        return jobFireLogDao.updateResult(log) > 0;
+        // updateResult 带原子状态守卫；影响行数为 0 说明并发回调已推进到终态，按幂等成功返回，
+        // 避免执行器把"被拒绝的重复回调"当作失败而无限重试。
+        jobFireLogDao.updateResult(log);
+        return true;
     }
 
     @Override
@@ -172,7 +185,7 @@ public class ExecutorGatewayServiceImpl implements ExecutorGatewayService {
             throw new BusinessException(ResponseStatusEnums.FAIL.getCode(), "应用不存在或已禁用");
         }
 
-        if (app.getAppKey() == null || !app.getAppKey().equals(appKey)) {
+        if (app.getAppKey() == null || !HmacSignatureUtil.constantTimeEquals(app.getAppKey(), appKey)) {
             throw new BusinessException(ResponseStatusEnums.FAIL.getCode(), "应用密钥不匹配");
         }
     }
@@ -192,6 +205,7 @@ public class ExecutorGatewayServiceImpl implements ExecutorGatewayService {
     }
 
     private boolean isTerminalStatus(String status) {
-        return STATUS_SUCCESS.equals(status) || STATUS_FAILED.equals(status) || STATUS_TIMEOUT.equals(status);
+        return STATUS_SUCCESS.equals(status) || STATUS_FAILED.equals(status)
+                || STATUS_TIMEOUT.equals(status) || STATUS_CANCELLED.equals(status);
     }
 }

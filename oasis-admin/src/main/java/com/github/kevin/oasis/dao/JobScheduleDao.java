@@ -11,6 +11,8 @@ public interface JobScheduleDao {
 
     JobSchedule selectByJobId(@Param("jobId") Long jobId);
 
+    List<JobSchedule> selectByJobIds(@Param("jobIds") List<Long> jobIds);
+
     int insert(JobSchedule schedule);
 
     int updateByJobId(JobSchedule schedule);

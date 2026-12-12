@@ -20,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
@@ -51,7 +52,10 @@ public class ScheduleServiceImpl implements ScheduleService {
         List<JobInfo> list = jobInfoDao.selectJobList(request);
         Long total = jobInfoDao.countJobList(request);
 
-        List<JobVO> records = list.stream().map(this::toJobVO).collect(Collectors.toList());
+        Map<Long, JobSchedule> scheduleMap = batchLoadSchedules(list);
+        List<JobVO> records = list.stream()
+                .map(info -> toJobVO(info, scheduleMap.get(info.getId())))
+                .collect(Collectors.toList());
 
         return JobListResponse.builder()
                 .records(records)
@@ -372,8 +376,19 @@ public class ScheduleServiceImpl implements ScheduleService {
                 .build();
     }
 
-    private JobVO toJobVO(JobInfo info) {
-        JobSchedule schedule = jobScheduleDao.selectByJobId(info.getId());
+    private Map<Long, JobSchedule> batchLoadSchedules(List<JobInfo> jobs) {
+        if (jobs == null || jobs.isEmpty()) {
+            return java.util.Collections.emptyMap();
+        }
+        List<Long> jobIds = jobs.stream().map(JobInfo::getId).collect(Collectors.toList());
+        List<JobSchedule> schedules = jobScheduleDao.selectByJobIds(jobIds);
+        if (schedules == null || schedules.isEmpty()) {
+            return java.util.Collections.emptyMap();
+        }
+        return schedules.stream().collect(Collectors.toMap(JobSchedule::getJobId, s -> s, (a, b) -> a));
+    }
+
+    private JobVO toJobVO(JobInfo info, JobSchedule schedule) {
         return JobVO.builder()
                 .id(info.getId())
                 .appCode(info.getAppCode())
@@ -475,8 +490,8 @@ public class ScheduleServiceImpl implements ScheduleService {
         }
         if (request.getSize() > 200) {
             request.setSize(200);
-        request.setOffset((request.getCurrent() - 1) * request.getSize());
         }
+        request.setOffset((request.getCurrent() - 1) * request.getSize());
     }
 
     private void normalizeAlarmEventRequest(JobAlarmEventListRequest request) {
