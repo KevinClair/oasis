@@ -251,6 +251,9 @@ public class ExecutorNettyHttpServer {
                 );
                 response.headers().set(HttpHeaderNames.CONTENT_TYPE, "application/json;charset=UTF-8");
                 response.headers().setInt(HttpHeaderNames.CONTENT_LENGTH, bytes.length);
+                // 服务端响应后即关闭连接，必须显式声明 close，
+                // 否则客户端连接池复用已关闭的连接会报 NoHttpResponseException("failed to respond")。
+                response.headers().set(HttpHeaderNames.CONNECTION, HttpHeaderValues.CLOSE);
                 ctx.writeAndFlush(response).addListener(ChannelFutureListener.CLOSE);
             } catch (Exception e) {
                 ctx.writeAndFlush(new DefaultFullHttpResponse(HttpVersion.HTTP_1_1, HttpResponseStatus.INTERNAL_SERVER_ERROR))
