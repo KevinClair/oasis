@@ -33,7 +33,14 @@ public class LoginRateLimiter {
         long now = System.currentTimeMillis();
 
         AttemptWindow window = cache.compute(clientIp, (key, existing) -> {
-            if (existing == null || now - existing.windowStart > WINDOW_MS) {
+            if (existing == null) {
+                return new AttemptWindow(now, 1);
+            }
+            // 封锁期内不得重置窗口，否则 BLOCK_MS 会被 WINDOW_MS 的滚动提前解除。
+            if (existing.blockUntil > now) {
+                return existing;
+            }
+            if (now - existing.windowStart > WINDOW_MS) {
                 return new AttemptWindow(now, 1);
             }
             existing.count++;

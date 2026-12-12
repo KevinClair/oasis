@@ -2,6 +2,7 @@ package com.github.kevin.oasis.controller;
 
 import com.github.kevin.oasis.common.BusinessException;
 import com.github.kevin.oasis.common.ResponseStatusEnums;
+import com.github.kevin.oasis.config.WebSecurityProperties;
 import com.github.kevin.oasis.global.oauth.LoginRateLimiter;
 import com.github.kevin.oasis.global.oauth.Permission;
 import com.github.kevin.oasis.global.oauth.UserThreadLocal;
@@ -31,6 +32,7 @@ public class LoginController {
     private final AuthService authService;
     private final LoginRateLimiter loginRateLimiter;
     private final JwtTokenUtils jwtTokenUtils;
+    private final WebSecurityProperties webSecurityProperties;
 
     @PostMapping("/login")
     public Response<LoginResponse> login(HttpServletRequest servletRequest,
@@ -74,13 +76,16 @@ public class LoginController {
     }
 
     private String getClientIp(HttpServletRequest request) {
-        String xff = request.getHeader("X-Forwarded-For");
-        if (xff != null && !xff.isBlank()) {
-            return xff.split(",")[0].trim();
-        }
-        String realIp = request.getHeader("X-Real-IP");
-        if (realIp != null && !realIp.isBlank()) {
-            return realIp.trim();
+        // 默认不信任转发头：直连场景下 XFF 可被任意伪造，从而绕过按 IP 的登录限流。
+        if (webSecurityProperties.isTrustForwardedFor()) {
+            String xff = request.getHeader("X-Forwarded-For");
+            if (xff != null && !xff.isBlank()) {
+                return xff.split(",")[0].trim();
+            }
+            String realIp = request.getHeader("X-Real-IP");
+            if (realIp != null && !realIp.isBlank()) {
+                return realIp.trim();
+            }
         }
         return request.getRemoteAddr();
     }

@@ -36,7 +36,8 @@ public class AuthServiceImpl implements AuthService {
         // 如果查不到用户信息，返回登录异常
         if (user == null) {
             log.warn("登录失败：用户不存在, user={}", request.getUser());
-            throw new BusinessException(ResponseStatusEnums.NEED_LOGIN.getCode(), "用户不存在");
+            // 与密码错误返回同一文案，避免泄露账号是否存在。
+            throw new BusinessException(ResponseStatusEnums.NEED_LOGIN.getCode(), "用户标识或密码错误");
         }
 
         // 使用 BCrypt 校验密码

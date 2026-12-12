@@ -179,10 +179,6 @@ public class ExecutorNettyHttpServer {
                 return false;
             }
 
-            if (!checkAndRecordNonce(appCode, nonce, now)) {
-                return false;
-            }
-
             String expected = SignatureUtil.sign(
                     properties.getAppKey(),
                     timestamp,
@@ -191,7 +187,12 @@ public class ExecutorNettyHttpServer {
                     path,
                     body
             );
-            return SignatureUtil.constantTimeEquals(expected, signature);
+            if (!SignatureUtil.constantTimeEquals(expected, signature)) {
+                return false;
+            }
+
+            // 验签通过后才记录 nonce：未认证请求无法污染防重放缓存（内存/CPU DoS 防护）。
+            return checkAndRecordNonce(appCode, nonce, now);
         }
 
         private boolean checkAndRecordNonce(String appCode, String nonce, long now) {

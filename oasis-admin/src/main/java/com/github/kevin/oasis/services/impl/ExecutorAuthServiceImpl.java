@@ -55,7 +55,6 @@ public class ExecutorAuthServiceImpl implements ExecutorAuthService {
 
         long timestamp = parseTimestamp(timestampText);
         validateTimestamp(timestamp);
-        validateNonce(appCode, nonce);
 
         Application app = applicationDao.selectByAppCode(appCode);
         if (app == null || Boolean.FALSE.equals(app.getStatus())) {
@@ -70,6 +69,9 @@ public class ExecutorAuthServiceImpl implements ExecutorAuthService {
         if (!HmacSignatureUtil.constantTimeEquals(expected, signature)) {
             throw new BusinessException(ResponseStatusEnums.FAIL.getCode(), "签名校验失败");
         }
+
+        // 验签通过后才记录 nonce：未认证请求无法污染防重放缓存（内存/CPU DoS 防护）。
+        validateNonce(appCode, nonce);
 
         return appCode;
     }
