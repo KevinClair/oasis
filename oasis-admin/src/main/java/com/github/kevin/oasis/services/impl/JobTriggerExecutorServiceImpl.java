@@ -183,7 +183,8 @@ public class JobTriggerExecutorServiceImpl implements JobTriggerExecutorService 
             dispatchQueueDao.insert(DispatchQueue.builder()
                     .fireLogId(fireLogId)
                     .jobId(jobInfo.getId())
-                    .targetAddress(dispatchResult.getExecutorAddress())
+                    // 无可用节点/连接失败时没有目标地址；列 NOT NULL，用空串占位（重试时会重新路由）
+                    .targetAddress(dispatchResult.getExecutorAddress() == null ? "" : dispatchResult.getExecutorAddress())
                     .payload(objectMapper.writeValueAsString(payload))
                     .status("PENDING")
                     .retryCount(0)

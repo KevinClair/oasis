@@ -56,7 +56,6 @@ public class ExecutorGatewayServiceImpl implements ExecutorGatewayService {
     public boolean register(ExecutorRegisterRequest request) {
         verifyApplication(request.getAppCode(), request.getAppKey());
 
-        ExecutorNode exist = executorNodeDao.selectByAppCodeAndAddress(request.getAppCode(), request.getAddress());
         ExecutorNode node = ExecutorNode.builder()
                 .appCode(request.getAppCode())
                 .address(request.getAddress())
@@ -66,13 +65,7 @@ public class ExecutorGatewayServiceImpl implements ExecutorGatewayService {
                 .metaJson(request.getMetaJson())
                 .build();
 
-        if (exist == null) {
-            executorNodeDao.insert(node);
-        } else {
-            node.setId(exist.getId());
-            executorNodeDao.updateHeartbeat(node);
-        }
-
+        upsertNode(node);
         return true;
     }
 
@@ -81,7 +74,6 @@ public class ExecutorGatewayServiceImpl implements ExecutorGatewayService {
     public boolean heartbeat(ExecutorHeartbeatRequest request) {
         verifyApplication(request.getAppCode(), request.getAppKey());
 
-        ExecutorNode exist = executorNodeDao.selectByAppCodeAndAddress(request.getAppCode(), request.getAddress());
         ExecutorNode node = ExecutorNode.builder()
                 .appCode(request.getAppCode())
                 .address(request.getAddress())
@@ -90,15 +82,34 @@ public class ExecutorGatewayServiceImpl implements ExecutorGatewayService {
                 .metaJson(request.getMetaJson())
                 .build();
 
-        if (exist == null) {
+        if (executorNodeDao.selectByAppCodeAndAddress(request.getAppCode(), request.getAddress()) == null) {
             node.setMachineTag("auto-register");
-            executorNodeDao.insert(node);
-            return true;
         }
-
-        node.setId(exist.getId());
-        executorNodeDao.updateHeartbeat(node);
+        upsertNode(node);
         return true;
+    }
+
+    /**
+     * 注册/心跳共用的 upsert：启动线程与心跳线程可能并发注册同一地址，
+     * 唯一键冲突时回退为更新，避免把 DuplicateKeyException 抛成 1004 让执行器误判注册失败。
+     */
+    private void upsertNode(ExecutorNode node) {
+        ExecutorNode exist = executorNodeDao.selectByAppCodeAndAddress(node.getAppCode(), node.getAddress());
+        if (exist != null) {
+            node.setId(exist.getId());
+            executorNodeDao.updateHeartbeat(node);
+            return;
+        }
+        try {
+            executorNodeDao.insert(node);
+        } catch (org.springframework.dao.DuplicateKeyException e) {
+            ExecutorNode current = executorNodeDao.selectByAppCodeAndAddress(node.getAppCode(), node.getAddress());
+            if (current == null) {
+                throw e;
+            }
+            node.setId(current.getId());
+            executorNodeDao.updateHeartbeat(node);
+        }
     }
 
     @Override

@@ -165,6 +165,24 @@ class ExecutorGatewayServiceImplTest {
     }
 
     @Test
+    void concurrentRegisterDuplicateKeyFallsBackToUpdate() {
+        when(applicationDao.selectByAppCode("app"))
+                .thenReturn(Application.builder().appCode("app").appKey("secret").status(true).build());
+        com.github.kevin.oasis.models.entity.ExecutorNode existing =
+                com.github.kevin.oasis.models.entity.ExecutorNode.builder().id(7L).appCode("app").address("1.2.3.4:19091").build();
+        when(executorNodeDao.selectByAppCodeAndAddress("app", "1.2.3.4:19091")).thenReturn(null, existing);
+        when(executorNodeDao.insert(any())).thenThrow(new org.springframework.dao.DuplicateKeyException("uk_app_addr"));
+
+        ExecutorRegisterRequest req = new ExecutorRegisterRequest();
+        req.setAppCode("app");
+        req.setAppKey("secret");
+        req.setAddress("1.2.3.4:19091");
+
+        assertTrue(service.register(req));
+        verify(executorNodeDao).updateHeartbeat(any());
+    }
+
+    @Test
     void registerAcceptsCorrectAppKey() {
         when(applicationDao.selectByAppCode("app"))
                 .thenReturn(Application.builder().appCode("app").appKey("secret").status(true).build());
