@@ -86,7 +86,11 @@ export const request = createFlatRequest(
       // when the backend response code is in `expiredTokenCodes`, it means the token is expired, and refresh token
       // the api `refreshToken` can not return error code in `expiredTokenCodes`, otherwise it will be a dead loop, should return `logoutCodes` or `modalLogoutCodes`
       const expiredTokenCodes = import.meta.env.VITE_SERVICE_EXPIRED_TOKEN_CODES?.split(',') || [];
-      if (expiredTokenCodes.includes(responseCode)) {
+      // 刷新请求自身返回过期码说明刷新凭证已失效：绝不能再次进入 handleExpiredRequest，
+      // 否则会 await 自己正在进行中的 promise 造成死锁（表现为页面永久卡在 loading）。
+      // 这里直接视为刷新失败，由上层 resetStore 清空凭证并回退登录页。
+      const isRefreshRequest = (response.config.url || '').includes('/auth/refreshToken');
+      if (expiredTokenCodes.includes(responseCode) && !isRefreshRequest) {
         const success = await handleExpiredRequest(request.state);
         if (success) {
           const Authorization = getAuthorization();

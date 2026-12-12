@@ -4,6 +4,7 @@ import { defineStore } from 'pinia';
 import { useLoading } from '@sa/hooks';
 import { fetchGetUserInfo, fetchLogin } from '@/service/api';
 import { useRouterPush } from '@/hooks/common/router';
+import { router as globalRouter } from '@/router';
 import { localStg } from '@/utils/storage';
 import { SetupStoreId } from '@/enum';
 import { $t } from '@/locales';
@@ -46,7 +47,9 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
 
     authStore.$reset();
 
-    if (!route.meta.constant) {
+    // 启动期路由表可能正处于重置中间态（login 暂不在 matcher 中），
+    // 此时 push 会抛 No match 中断引导；login 缺失时交给路由守卫统一重定向。
+    if (!route.meta.constant && globalRouter.hasRoute('login')) {
       await toLogin();
     }
 
