@@ -9,5 +9,6 @@ public interface ExecutorInvokeClient {
                           Long fireLogId,
                           Integer attemptNo,
                           String handlerName,
-                          String triggerParam);
+                          String triggerParam,
+                          Integer timeoutSeconds);
 }

@@ -30,7 +30,8 @@ public class FailoverRouteDispatchStrategy implements RouteDispatchStrategy {
                     context.getFireLogId(),
                     context.getAttemptNo(),
                     context.getHandlerName(),
-                    context.getTriggerParam()
+                    context.getTriggerParam(),
+                    context.getTimeoutSeconds()
             );
             if (result.isSuccess()) {
                 return result;

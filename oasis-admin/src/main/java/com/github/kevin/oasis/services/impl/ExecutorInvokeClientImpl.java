@@ -68,13 +68,15 @@ public class ExecutorInvokeClientImpl implements ExecutorInvokeClient {
 
     @Override
     public DispatchResult invoke(String address, Application app, Long fireLogId,
-                                  Integer attemptNo, String handlerName, String triggerParam) {
+                                  Integer attemptNo, String handlerName, String triggerParam,
+                                  Integer timeoutSeconds) {
         try {
             ExecutorInvokeRequest request = ExecutorInvokeRequest.builder()
                     .fireLogId(fireLogId)
                     .attemptNo(attemptNo == null ? 1 : attemptNo)
                     .handlerName(handlerName)
                     .triggerParam(triggerParam)
+                    .timeoutSeconds(timeoutSeconds)
                     .build();
 
             String path = normalizeContextPath(runtimeProperties.getExecutorContextPath()) + "/invoke";

@@ -38,7 +38,8 @@ public class RoundRouteDispatchStrategy implements RouteDispatchStrategy {
                 context.getFireLogId(),
                 context.getAttemptNo(),
                 context.getHandlerName(),
-                context.getTriggerParam()
+                context.getTriggerParam(),
+                context.getTimeoutSeconds()
         );
     }
 }
