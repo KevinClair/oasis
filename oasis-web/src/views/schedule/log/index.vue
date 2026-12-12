@@ -138,7 +138,7 @@ function resetSearch() {
 
 <template>
   <div class="min-h-500px flex-col-stretch gap-16px overflow-hidden lt-sm:overflow-auto">
-    <NCard title="调度日志查询" :bordered="false" size="small" class="card-wrapper">
+    <NCard title="调度日志查询" :bordered="false" size="small" class="card-wrapper sm:flex-1-hidden">
       <NForm :model="searchParams" label-placement="left" :label-width="90">
         <NGrid responsive="screen" item-responsive>
           <NFormItemGi span="24 s:12 m:6" label="日志ID" class="pr-24px">

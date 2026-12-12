@@ -147,7 +147,7 @@ onMounted(async () => {
       </NGrid>
     </NCard>
 
-    <NCard title="补偿队列查询" :bordered="false" size="small" class="card-wrapper">
+    <NCard title="补偿队列查询" :bordered="false" size="small" class="card-wrapper sm:flex-1-hidden">
       <NForm :model="searchParams" label-placement="left" :label-width="100">
         <NGrid responsive="screen" item-responsive>
           <NFormItemGi span="24 s:12 m:6" label="状态" class="pr-24px">
