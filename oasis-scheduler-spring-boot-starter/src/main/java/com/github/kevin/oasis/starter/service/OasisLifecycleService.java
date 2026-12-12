@@ -89,15 +89,37 @@ public class OasisLifecycleService {
         return ok;
     }
 
+    /** 本机地址进程内只解析一次，避免心跳/注册反复触发可能阻塞数秒的 DNS 冷查询。 */
+    private volatile String cachedLocalAddress;
+    private volatile String cachedHostname;
+
     private String localAddress() {
-        return hostname() + ":" + properties.getServer().getPort();
+        String address = cachedLocalAddress;
+        if (address == null) {
+            synchronized (this) {
+                if (cachedLocalAddress == null) {
+                    cachedLocalAddress = hostname() + ":" + properties.getServer().getPort();
+                }
+                address = cachedLocalAddress;
+            }
+        }
+        return address;
     }
 
     private String hostname() {
-        try {
-            return InetAddress.getLocalHost().getHostAddress();
-        } catch (Exception e) {
-            return "127.0.0.1";
+        String host = cachedHostname;
+        if (host == null) {
+            synchronized (this) {
+                if (cachedHostname == null) {
+                    try {
+                        cachedHostname = InetAddress.getLocalHost().getHostAddress();
+                    } catch (Exception e) {
+                        cachedHostname = "127.0.0.1";
+                    }
+                }
+                host = cachedHostname;
+            }
         }
+        return host;
     }
 }

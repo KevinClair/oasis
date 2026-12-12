@@ -92,6 +92,18 @@ public class OasisSchedulerProperties {
     public static class Callback {
         @Min(1)
         private int batchSize = 100;
+
+        /**
+         * 结果回调最大尝试次数（含首次）。admin 短暂不可用时避免结果丢失被误判 TIMEOUT。
+         */
+        @Min(1)
+        private int resultMaxAttempts = 3;
+
+        /**
+         * 结果回调重试的基础退避（毫秒），按尝试次数线性递增。
+         */
+        @Min(0)
+        private long resultRetryBackoffMs = 500;
     }
 
     @Data

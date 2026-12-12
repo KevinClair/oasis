@@ -143,18 +143,38 @@ public class OasisExecutionService {
                 log.error("callback logs failed, fireLogId={}", request.getFireLogId(), e);
             }
 
-            try {
-                oasisAdminClient.callbackResult(ExecutorCallbackResultRequest.builder()
-                        .fireLogId(request.getFireLogId())
-                        .attemptNo(request.getAttemptNo())
-                        .status(status)
-                        .errorMessage(errMsg)
-                        .executorAddress(localAddress())
-                        .finishTime(System.currentTimeMillis())
-                        .build());
-            } catch (Exception e) {
-                log.error("callback failed, fireLogId={}", request.getFireLogId(), e);
+            ExecutorCallbackResultRequest resultRequest = ExecutorCallbackResultRequest.builder()
+                    .fireLogId(request.getFireLogId())
+                    .attemptNo(request.getAttemptNo())
+                    .status(status)
+                    .errorMessage(errMsg)
+                    .executorAddress(localAddress())
+                    .finishTime(System.currentTimeMillis())
+                    .build();
+            // 有界重试：admin 短暂不可用/网络抖动时避免结果丢失（被看门狗误判 TIMEOUT）。
+            // admin 侧回调幂等，重复投递安全。
+            int maxAttempts = Math.max(1, properties.getCallback().getResultMaxAttempts());
+            long backoffMs = Math.max(0L, properties.getCallback().getResultRetryBackoffMs());
+            for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+                boolean delivered = false;
+                try {
+                    delivered = oasisAdminClient.callbackResult(resultRequest);
+                } catch (Exception e) {
+                    log.error("callback failed, fireLogId={}, attempt={}", request.getFireLogId(), attempt, e);
+                }
+                if (delivered) {
+                    return;
+                }
+                if (attempt < maxAttempts) {
+                    try {
+                        Thread.sleep(backoffMs * attempt);
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        return;
+                    }
+                }
             }
+            log.error("callback result exhausted all {} attempts, fireLogId={}", maxAttempts, request.getFireLogId());
         });
     }
 
@@ -190,8 +210,20 @@ public class OasisExecutionService {
         }
     }
 
+    /** 本机地址进程内只解析一次：getLocalHost 冷查询可能阻塞数秒（DNS/mDNS 超时），不能每次回调都查。 */
+    private volatile String cachedLocalAddress;
+
     private String localAddress() {
-        return hostname() + ":" + properties.getServer().getPort();
+        String address = cachedLocalAddress;
+        if (address == null) {
+            synchronized (this) {
+                if (cachedLocalAddress == null) {
+                    cachedLocalAddress = hostname() + ":" + properties.getServer().getPort();
+                }
+                address = cachedLocalAddress;
+            }
+        }
+        return address;
     }
 
     private String hostname() {
