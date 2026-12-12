@@ -28,8 +28,12 @@ public class BroadcastRouteDispatchStrategy implements RouteDispatchStrategy {
 
     private final ExecutorInvokeClient executorInvokeClient;
 
-    @Qualifier("triggerExecutor")
-    private final ThreadPoolExecutor triggerExecutor;
+    /**
+     * 广播子任务专用池：广播本身跑在 triggerExecutor 中并阻塞等待子任务，
+     * 若子任务复用 triggerExecutor，池满载时会发生父任务等子任务的自死锁。
+     */
+    @Qualifier("broadcastExecutor")
+    private final ThreadPoolExecutor broadcastExecutor;
 
     @Override
     public String route() {
@@ -57,7 +61,7 @@ public class BroadcastRouteDispatchStrategy implements RouteDispatchStrategy {
                             context.getHandlerName(),
                             context.getTriggerParam()
                     )
-                    , triggerExecutor);
+                    , broadcastExecutor);
             futures.add(future);
         }
 

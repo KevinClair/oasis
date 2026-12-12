@@ -7,7 +7,7 @@ import com.github.kevin.oasis.models.entity.JobInfo;
 import com.github.kevin.oasis.models.entity.JobSchedule;
 import com.github.kevin.oasis.services.JobTriggerExecutorService;
 import com.github.kevin.oasis.services.impl.ShardLeaseCoordinator;
-import com.github.kevin.oasis.services.strategy.schedule.ScheduleTypeStrategyRegistry;
+import com.github.kevin.oasis.services.impl.TriggerPlanComputer;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -28,14 +28,12 @@ import java.util.List;
 @Slf4j
 public class ScheduleTimeWheelDispatcher {
 
-    private static final Long DISABLED_NEXT_TRIGGER_TIME = Long.MAX_VALUE;
-
     private final SchedulerRuntimeProperties runtimeProperties;
     private final JobScheduleDao jobScheduleDao;
     private final JobInfoDao jobInfoDao;
     private final JobTriggerExecutorService jobTriggerExecutorService;
     private final ShardLeaseCoordinator shardLeaseCoordinator;
-    private final ScheduleTypeStrategyRegistry scheduleTypeStrategyRegistry;
+    private final TriggerPlanComputer triggerPlanComputer;
 
     private ScheduleTimeWheel timeWheel;
 
@@ -112,7 +110,7 @@ public class ScheduleTimeWheelDispatcher {
     private void processDueTask(ScheduleWheelTask task, long now) {
         try {
             JobInfo jobInfo = jobInfoDao.selectById(task.getJobId());
-            TriggerPlan plan = buildTriggerPlan(jobInfo, now);
+            TriggerPlanComputer.TriggerPlan plan = triggerPlanComputer.compute(jobInfo, now);
 
             int claimed = jobScheduleDao.claimAndUpdateNextTrigger(
                     task.getJobId(),
@@ -128,7 +126,7 @@ public class ScheduleTimeWheelDispatcher {
 
             // 抢占成功后再处理错失触发，避免多节点重复执行。
             JobSchedule schedule = jobScheduleDao.selectByJobId(task.getJobId());
-            if (schedule != null && isMisfire(schedule.getMisfireStrategy(), task.getExpectedNextTriggerTime(), now)) {
+            if (schedule != null && triggerPlanComputer.isMisfireIgnored(schedule.getMisfireStrategy(), task.getExpectedNextTriggerTime(), now)) {
                 log.info("timewheel misfire skip, jobId={}, triggerTime={}, strategy={}",
                         task.getJobId(), task.getExpectedNextTriggerTime(), schedule.getMisfireStrategy());
                 return;
@@ -140,41 +138,6 @@ public class ScheduleTimeWheelDispatcher {
         }
     }
 
-    private TriggerPlan buildTriggerPlan(JobInfo jobInfo, long now) {
-        if (jobInfo == null || Boolean.FALSE.equals(jobInfo.getStatus())) {
-            return new TriggerPlan(DISABLED_NEXT_TRIGGER_TIME, false, false);
-        }
-
-        if (scheduleTypeStrategyRegistry.isOneShot(jobInfo.getScheduleType())) {
-            return new TriggerPlan(DISABLED_NEXT_TRIGGER_TIME, false, true);
-        }
-
-        Long nextTriggerTime = scheduleTypeStrategyRegistry.nextTriggerTime(
-                jobInfo.getScheduleType(),
-                jobInfo.getScheduleConf(),
-                now
-        );
-        if (nextTriggerTime == null || nextTriggerTime <= now) {
-            log.warn("invalid schedule conf in time wheel, disable job, jobId={}, type={}, conf={}",
-                    jobInfo.getId(), jobInfo.getScheduleType(), jobInfo.getScheduleConf());
-            return new TriggerPlan(DISABLED_NEXT_TRIGGER_TIME, false, false);
-        }
-        return new TriggerPlan(nextTriggerTime, true, true);
-    }
-
-    private boolean isMisfire(String misfireStrategy, Long expectedTriggerTime, long now) {
-        if (expectedTriggerTime == null) {
-            return false;
-        }
-        long lag = now - expectedTriggerTime;
-        if (lag < runtimeProperties.getMisfireThresholdMs()) {
-            return false;
-        }
-        return "IGNORE".equalsIgnoreCase(misfireStrategy != null ? misfireStrategy.trim() : "");
-    }
-
-    private record TriggerPlan(Long nextTriggerTime, Boolean triggerStatus, boolean fireNow) {
-    }
     /**
      * 从时间轮移除指定 job 的去重条目。
      * job 被禁用/删除或调度配置变更时调用，避免旧任务残留并错误触发。

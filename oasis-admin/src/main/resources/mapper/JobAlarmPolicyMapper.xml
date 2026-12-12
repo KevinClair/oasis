@@ -22,6 +22,15 @@
         WHERE job_id = #{jobId}
     </select>
 
+    <select id="selectByJobIds" resultMap="BaseResultMap">
+        SELECT id, job_id, inherit_app_template, receivers, channels, quiet_period_minutes, fail_threshold, timeout_seconds, enabled, create_time, update_time
+        FROM job_alarm_policy
+        WHERE job_id IN
+        <foreach collection="jobIds" item="jobId" open="(" separator="," close=")">
+            #{jobId}
+        </foreach>
+    </select>
+
     <insert id="insert" parameterType="com.github.kevin.oasis.models.entity.JobAlarmPolicy">
         INSERT INTO job_alarm_policy (
             job_id, inherit_app_template, receivers, channels, quiet_period_minutes, fail_threshold, timeout_seconds, enabled, create_time, update_time

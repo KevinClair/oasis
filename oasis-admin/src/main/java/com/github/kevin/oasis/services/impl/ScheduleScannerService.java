@@ -7,7 +7,6 @@ import com.github.kevin.oasis.dao.JobScheduleDao;
 import com.github.kevin.oasis.models.entity.JobInfo;
 import com.github.kevin.oasis.models.entity.JobSchedule;
 import com.github.kevin.oasis.services.JobTriggerExecutorService;
-import com.github.kevin.oasis.services.strategy.schedule.ScheduleTypeStrategyRegistry;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -23,15 +22,13 @@ import java.util.List;
 @Slf4j
 public class ScheduleScannerService {
 
-    private static final Long DISABLED_NEXT_TRIGGER_TIME = Long.MAX_VALUE;
-
     private final SchedulerRuntimeProperties runtimeProperties;
     private final JobScheduleDao jobScheduleDao;
     private final JobInfoDao jobInfoDao;
     private final JobTriggerExecutorService jobTriggerExecutorService;
     private final ExecutorNodeDao executorNodeDao;
     private final ShardLeaseCoordinator shardLeaseCoordinator;
-    private final ScheduleTypeStrategyRegistry scheduleTypeStrategyRegistry;
+    private final TriggerPlanComputer triggerPlanComputer;
 
     @Scheduled(fixedDelayString = "${oasis.scheduler.runtime.scan-interval-ms:1000}")
     public void scanAndTrigger() {
@@ -77,7 +74,7 @@ public class ScheduleScannerService {
     private void processSingleSchedule(JobSchedule schedule, long now) {
         try {
             JobInfo jobInfo = jobInfoDao.selectById(schedule.getJobId());
-            TriggerPlan plan = buildTriggerPlan(jobInfo, now);
+            TriggerPlanComputer.TriggerPlan plan = triggerPlanComputer.compute(jobInfo, now);
 
             // CAS 抢占：只有版本号和原触发时间都匹配的节点才能推进 next_trigger_time。
             int claimed = jobScheduleDao.claimAndUpdateNextTrigger(
@@ -93,7 +90,7 @@ public class ScheduleScannerService {
             }
 
             // 抢占成功后再处理错失触发，避免多节点重复执行。
-            if (isMisfire(schedule.getMisfireStrategy(), schedule.getNextTriggerTime(), now)) {
+            if (triggerPlanComputer.isMisfireIgnored(schedule.getMisfireStrategy(), schedule.getNextTriggerTime(), now)) {
                 log.info("misfire skip, jobId={}, triggerTime={}, strategy={}",
                         schedule.getJobId(), schedule.getNextTriggerTime(), schedule.getMisfireStrategy());
                 return;
@@ -105,40 +102,4 @@ public class ScheduleScannerService {
         }
     }
 
-    private TriggerPlan buildTriggerPlan(JobInfo jobInfo, long now) {
-        if (jobInfo == null || Boolean.FALSE.equals(jobInfo.getStatus())) {
-            return new TriggerPlan(DISABLED_NEXT_TRIGGER_TIME, false, false);
-        }
-
-        if (scheduleTypeStrategyRegistry.isOneShot(jobInfo.getScheduleType())) {
-            return new TriggerPlan(DISABLED_NEXT_TRIGGER_TIME, false, true);
-        }
-
-        Long nextTriggerTime = scheduleTypeStrategyRegistry.nextTriggerTime(
-                jobInfo.getScheduleType(),
-                jobInfo.getScheduleConf(),
-                now
-        );
-        if (nextTriggerTime == null || nextTriggerTime <= now) {
-            log.warn("invalid schedule conf, disable job, jobId={}, type={}, conf={}",
-                    jobInfo.getId(), jobInfo.getScheduleType(), jobInfo.getScheduleConf());
-            return new TriggerPlan(DISABLED_NEXT_TRIGGER_TIME, false, false);
-        }
-
-        return new TriggerPlan(nextTriggerTime, true, true);
-    }
-
-    private boolean isMisfire(String misfireStrategy, Long expectedTriggerTime, long now) {
-        if (expectedTriggerTime == null) {
-            return false;
-        }
-        long lag = now - expectedTriggerTime;
-        if (lag < runtimeProperties.getMisfireThresholdMs()) {
-            return false;
-        }
-        return "IGNORE".equalsIgnoreCase(misfireStrategy != null ? misfireStrategy.trim() : "");
-    }
-
-    private record TriggerPlan(Long nextTriggerTime, Boolean triggerStatus, boolean fireNow) {
-    }
 }

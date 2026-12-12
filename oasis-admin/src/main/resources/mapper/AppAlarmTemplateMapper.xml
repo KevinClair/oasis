@@ -21,6 +21,15 @@
         WHERE app_code = #{appCode}
     </select>
 
+    <select id="selectByAppCodes" resultMap="BaseResultMap">
+        SELECT id, app_code, receivers, channels, quiet_period_minutes, fail_threshold, timeout_seconds, enabled, create_time, update_time
+        FROM app_alarm_template
+        WHERE app_code IN
+        <foreach collection="appCodes" item="appCode" open="(" separator="," close=")">
+            #{appCode}
+        </foreach>
+    </select>
+
     <insert id="insert" parameterType="com.github.kevin.oasis.models.entity.AppAlarmTemplate">
         INSERT INTO app_alarm_template (
             app_code, receivers, channels, quiet_period_minutes, fail_threshold, timeout_seconds, enabled, create_time, update_time

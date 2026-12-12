@@ -39,6 +39,18 @@ public class SchedulerRuntimeProperties {
     private int triggerQueueCapacity = 4096;
 
     /**
+     * 广播路由专用线程池核心大小。
+     * 广播下发在 triggerExecutor 内等待子任务完成，子任务必须使用独立池，
+     * 否则触发池满载时会出现"父任务等子任务"的自死锁。
+     */
+    private int broadcastPoolSize = 16;
+
+    /**
+     * 广播路由专用线程池队列容量
+     */
+    private int broadcastQueueCapacity = 1024;
+
+    /**
      * dispatch_queue 补偿重试线程池核心大小
      */
     private int retryPoolSize = 8;
@@ -240,6 +252,12 @@ public class SchedulerRuntimeProperties {
      * 失败告警扫描间隔（毫秒）
      */
     private long alarmScanIntervalMs = 30_000L;
+
+    /**
+     * 单次告警扫描最多处理的失败日志条数。
+     * 达到上限时按最后一条的 update_time 续扫，保证失败风暴下不丢告警、不打爆内存。
+     */
+    private int alarmScanLimit = 2000;
 
     /**
      * 告警通知投递间隔（毫秒）
