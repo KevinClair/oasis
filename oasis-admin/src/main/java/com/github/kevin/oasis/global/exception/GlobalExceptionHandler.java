@@ -4,11 +4,14 @@ import com.github.kevin.oasis.common.BusinessException;
 import com.github.kevin.oasis.common.ResponseStatusEnums;
 import com.github.kevin.oasis.models.base.Response;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
 import org.springframework.validation.BindException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.util.stream.Collectors;
 
@@ -58,6 +61,19 @@ public class GlobalExceptionHandler {
         return Response.<Void>builder()
                 .code(ResponseStatusEnums.PARAM_ERROR.getCode())
                 .msg(errorMessage)
+                .build();
+    }
+
+    /**
+     * 路径不存在：返回 404 语义，避免被兜底处理器误报为"系统异常"误导排障。
+     */
+    @ExceptionHandler(NoResourceFoundException.class)
+    @ResponseStatus(HttpStatus.NOT_FOUND)
+    public Response<Void> handleNoResourceFound(NoResourceFoundException e) {
+        log.warn("资源不存在：{} {}", e.getHttpMethod(), e.getResourcePath());
+        return Response.<Void>builder()
+                .code(ResponseStatusEnums.NOT_FOUND.getCode())
+                .msg("资源不存在: " + e.getResourcePath())
                 .build();
     }
 
