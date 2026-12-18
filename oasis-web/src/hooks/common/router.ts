@@ -59,6 +59,20 @@ export function useRouterPush(inSetup = true) {
    * @param loginModule The login module
    * @param redirectUrl The redirect url, if not specified, it will be the current route fullPath
    */
+  /**
+   * 归一化 redirect：已在登录页时复用其现有 redirect，避免把 /login?redirect=... 再包一层；
+   * 同时兼容历史已嵌套的 URL，逐层取到最内层真实目标。
+   */
+  function normalizeRedirect(url: string): string {
+    let redirect = url || '/';
+    while (redirect.startsWith('/login')) {
+      const idx = redirect.indexOf('redirect=');
+      if (idx < 0) return '/';
+      redirect = decodeURIComponent(redirect.slice(idx + 'redirect='.length)) || '/';
+    }
+    return redirect;
+  }
+
   async function toLogin(loginModule?: UnionKey.LoginModule, redirectUrl?: string) {
     const module = loginModule || 'pwd-login';
 
@@ -68,7 +82,9 @@ export function useRouterPush(inSetup = true) {
       }
     };
 
-    const redirect = redirectUrl || route.value.fullPath;
+    const current = route.value;
+    const existingRedirect = current.name === 'login' && typeof current.query.redirect === 'string' ? current.query.redirect : null;
+    const redirect = normalizeRedirect(redirectUrl || existingRedirect || current.fullPath);
 
     options.query = {
       redirect
@@ -94,7 +110,8 @@ export function useRouterPush(inSetup = true) {
    * @param [needRedirect=true] Whether to redirect after login. Default is `true`
    */
   async function redirectFromLogin(needRedirect = true) {
-    const redirect = route.value.query?.redirect as string;
+    const raw = route.value.query?.redirect as string | undefined;
+    const redirect = raw ? normalizeRedirect(raw) : '';
 
     if (needRedirect && redirect) {
       await routerPush(redirect);
