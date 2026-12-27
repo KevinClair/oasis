@@ -25,4 +25,7 @@ public interface ExecutorNodeDao {
 
     /** 按状态统计执行器节点数 */
     List<StatusCountVO> countGroupByStatus();
+
+    /** 指定状态节点的最新心跳时间（毫秒），无记录返回 null；供心跳延迟 gauge 使用 */
+    Long selectMaxHeartbeatTimeByStatus(@Param("status") String status);
 }

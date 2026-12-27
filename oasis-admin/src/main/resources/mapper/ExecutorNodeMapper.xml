@@ -70,4 +70,10 @@
         GROUP BY status
     </select>
 
+    <select id="selectMaxHeartbeatTimeByStatus" resultType="java.lang.Long">
+        SELECT MAX(last_heartbeat_time)
+        FROM executor_node
+        WHERE status = #{status}
+    </select>
+
 </mapper>

@@ -3,6 +3,7 @@ package com.github.kevin.oasis.services.impl;
 import com.github.kevin.oasis.config.SchedulerRuntimeProperties;
 import com.github.kevin.oasis.dao.SchedulerNodeDao;
 import com.github.kevin.oasis.dao.ShardLeaseDao;
+import com.github.kevin.oasis.global.metrics.SchedulerMetrics;
 import com.github.kevin.oasis.models.entity.SchedulerNode;
 import com.github.kevin.oasis.models.entity.ShardLease;
 import jakarta.annotation.PostConstruct;
@@ -36,6 +37,7 @@ public class ShardLeaseCoordinator {
     private final SchedulerRuntimeProperties runtimeProperties;
     private final SchedulerNodeDao schedulerNodeDao;
     private final ShardLeaseDao shardLeaseDao;
+    private final SchedulerMetrics schedulerMetrics;
 
     private String localNodeId;
     private String localHost;
@@ -104,6 +106,7 @@ public class ShardLeaseCoordinator {
 
         if (!runtimeProperties.isShardLeaseEnabled()) {
             ownedShardIds = IntStream.range(0, runtimeProperties.getShardCount()).boxed().toList();
+            schedulerMetrics.setShardLeaseHolder(!ownedShardIds.isEmpty());
             return;
         }
 
@@ -112,6 +115,7 @@ public class ShardLeaseCoordinator {
         List<SchedulerNode> aliveNodes = schedulerNodeDao.selectAliveNodes(heartbeatAfter);
         if (aliveNodes == null || aliveNodes.isEmpty()) {
             ownedShardIds = Collections.emptyList();
+            schedulerMetrics.setShardLeaseHolder(false);
             return;
         }
 
@@ -137,6 +141,7 @@ public class ShardLeaseCoordinator {
         synchronizeShards(targetShardIds, expireAt, now);
 
         ownedShardIds = shardLeaseDao.selectOwnedShardIds(localNodeId, now);
+        schedulerMetrics.setShardLeaseHolder(ownedShardIds != null && !ownedShardIds.isEmpty());
     }
 
     public List<Integer> getOwnedShardIds() {
