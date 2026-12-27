@@ -35,6 +35,8 @@ public class OasisSchedulerProperties {
 
     private Callback callback = new Callback();
 
+    private Runtime runtime = new Runtime();
+
     private Security security = new Security();
 
     private Shutdown shutdown = new Shutdown();
@@ -104,6 +106,21 @@ public class OasisSchedulerProperties {
          */
         @Min(0)
         private long resultRetryBackoffMs = 500;
+    }
+
+    @Data
+    public static class Runtime {
+        /** 执行器日志环形缓冲区容量。 */
+        @Min(1)
+        private int executorLogBufferSize = 1000;
+
+        /** 增量日志定时刷新间隔（毫秒）。 */
+        @Min(100)
+        private long executorLogFlushIntervalMs = 5000;
+
+        /** 积攒多少条日志触发一次增量刷新。 */
+        @Min(1)
+        private int executorLogFlushBatch = 100;
     }
 
     @Data

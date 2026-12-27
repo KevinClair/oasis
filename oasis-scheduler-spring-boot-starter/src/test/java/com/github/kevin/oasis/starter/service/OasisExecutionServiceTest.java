@@ -5,6 +5,7 @@ import com.github.kevin.oasis.starter.client.OasisAdminClient;
 import com.github.kevin.oasis.starter.handler.OasisJobHandler;
 import com.github.kevin.oasis.starter.model.ExecutorCallbackResultRequest;
 import com.github.kevin.oasis.starter.model.ExecutorInvokeRequest;
+import com.github.kevin.oasis.starter.model.ExecutorLogStreamRequest;
 import com.github.kevin.oasis.starter.model.OasisJobResult;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -214,5 +215,29 @@ class OasisExecutionServiceTest {
             Thread.currentThread().interrupt();
         }
         verify(adminClient, times(3)).callbackResult(any());
+    }
+
+    @Test
+    void streamsLogsIncrementallyAndFlushesOnCompletion() {
+        properties.getRuntime().setExecutorLogFlushBatch(2);
+        properties.getRuntime().setExecutorLogFlushIntervalMs(60_000);
+        stubHandler(handler(ctx -> {
+            ctx.log("a");
+            ctx.log("b");
+            ctx.log("c");
+            return OasisJobResult.success();
+        }));
+        when(adminClient.logStream(any())).thenReturn(true);
+        when(adminClient.callbackResult(any())).thenReturn(true);
+
+        service.submit(invoke(20L, 30));
+
+        ArgumentCaptor<ExecutorLogStreamRequest> captor = ArgumentCaptor.forClass(ExecutorLogStreamRequest.class);
+        verify(adminClient, timeout(5000).atLeastOnce()).logStream(captor.capture());
+        assertTrue(captor.getAllValues().stream().anyMatch(r ->
+                r.getFireLogId() == 20L && r.getSeqNoStart() == 1 && r.getSeqNoEnd() == 2));
+        assertTrue(captor.getAllValues().stream().anyMatch(r ->
+                r.getFireLogId() == 20L && r.getSeqNoStart() == 3 && r.getSeqNoEnd() == 3));
+        verify(adminClient, timeout(5000)).callbackResult(any());
     }
 }

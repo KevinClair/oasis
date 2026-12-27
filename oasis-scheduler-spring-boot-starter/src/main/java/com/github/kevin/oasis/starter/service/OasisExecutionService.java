@@ -2,6 +2,7 @@ package com.github.kevin.oasis.starter.service;
 
 import com.github.kevin.oasis.starter.autoconfigure.OasisSchedulerProperties;
 import com.github.kevin.oasis.starter.client.OasisAdminClient;
+import com.github.kevin.oasis.starter.context.LogRingBuffer;
 import com.github.kevin.oasis.starter.context.OasisJobContext;
 import com.github.kevin.oasis.starter.handler.OasisJobHandler;
 import com.github.kevin.oasis.starter.model.*;
@@ -14,6 +15,7 @@ import java.net.InetAddress;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * 执行调用请求的线程池服务，支持超时中断和异步回调。
@@ -46,6 +48,13 @@ public class OasisExecutionService {
         return t;
     });
 
+    /** 日志增量刷新调度器：到点触发异步 flush，不阻塞 worker。 */
+    private final ScheduledExecutorService logFlushScheduler = Executors.newScheduledThreadPool(1, r -> {
+        Thread t = new Thread(r, "oasis-log-flush");
+        t.setDaemon(true);
+        return t;
+    });
+
     private synchronized ExecutorService worker() {
         if (worker == null) {
             worker = new ThreadPoolExecutor(
@@ -72,7 +81,8 @@ public class OasisExecutionService {
             // 队列已满：明确回执失败，避免执行日志永久停留在 RUNNING 状态。
             log.warn("worker queue full, reject invoke, fireLogId={}", request.getFireLogId());
             doCallback(request, new OasisJobContext(
-                    request.getFireLogId(), request.getAttemptNo(), request.getTriggerParam()),
+                    request.getFireLogId(), request.getAttemptNo(), request.getTriggerParam(),
+                    properties.getRuntime().getExecutorLogBufferSize()),
                     "FAILED", "执行器任务队列已满");
             return false;
         } catch (Exception e) {
@@ -86,7 +96,11 @@ public class OasisExecutionService {
         String errMsg = null;
 
         OasisJobContext context = new OasisJobContext(
-                request.getFireLogId(), request.getAttemptNo(), request.getTriggerParam());
+                request.getFireLogId(), request.getAttemptNo(), request.getTriggerParam(),
+                properties.getRuntime().getExecutorLogBufferSize());
+        LogStreamSession logStream = new LogStreamSession(request, context);
+        context.setLogListener(logStream::onLog);
+        logStream.start();
 
         OasisJobHandler handler;
         try {
@@ -96,7 +110,8 @@ public class OasisExecutionService {
             status = "FAILED";
             errMsg = e.getMessage();
             log.error("handler lookup failed, fireLogId={}", request.getFireLogId(), e);
-            doCallback(request, context, status, errMsg);
+            logStream.stop();
+            doCallback(request, context, status, errMsg, logStream);
             return;
         }
 
@@ -117,6 +132,7 @@ public class OasisExecutionService {
             result = OasisJobResult.builder().success(false).retryable(false).message(e.getMessage()).build();
         } finally {
             timeoutGuard.cancel(false);
+            logStream.stop();
         }
 
         boolean interrupted = Thread.interrupted();
@@ -130,14 +146,21 @@ public class OasisExecutionService {
             errMsg = result.getMessage();
         }
 
-        doCallback(request, context, status, errMsg);
+        doCallback(request, context, status, errMsg, logStream);
     }
 
     /** 异步回调：HTTP 调用在 callbackPool 中执行，不阻塞工作线程 */
     private void doCallback(ExecutorInvokeRequest request, OasisJobContext context, String status, String errMsg) {
+        doCallback(request, context, status, errMsg, null);
+    }
+
+    private void doCallback(ExecutorInvokeRequest request, OasisJobContext context, String status, String errMsg,
+                            LogStreamSession logStream) {
         callbackPool.execute(() -> {
             try {
-                uploadLogsInBatches(request, context);
+                if (logStream != null) {
+                    logStream.flush();
+                }
             } catch (Exception e) {
                 // 日志上传失败不阻断结果回调，失败日志直接丢弃并记录。
                 log.error("callback logs failed, fireLogId={}", request.getFireLogId(), e);
@@ -178,34 +201,90 @@ public class OasisExecutionService {
         });
     }
 
-    /**
-     * 按批量大小分片上传执行日志，避免逐行一次 HTTP。
-     */
-    private void uploadLogsInBatches(ExecutorInvokeRequest request, OasisJobContext context) {
-        List<OasisJobContext.LogLine> lines = context.getLogs();
-        if (lines == null || lines.isEmpty()) {
-            return;
+    /** 单次执行的日志流会话：定时/攒批触发增量上报，结束时兜底 flush。 */
+    private final class LogStreamSession {
+        private final ExecutorInvokeRequest request;
+        private final OasisJobContext context;
+        private final AtomicBoolean flushing = new AtomicBoolean(false);
+        private volatile ScheduledFuture<?> flushFuture;
+
+        private LogStreamSession(ExecutorInvokeRequest request, OasisJobContext context) {
+            this.request = request;
+            this.context = context;
         }
 
-        int batchSize = Math.max(10, properties.getCallback().getBatchSize());
-        int seq = 1;
-        for (int start = 0; start < lines.size(); start += batchSize) {
-            List<ExecutorCallbackLogBatchRequest.LogLine> batch = new ArrayList<>(Math.min(batchSize, lines.size() - start));
-            for (int i = start; i < Math.min(start + batchSize, lines.size()); i++) {
-                OasisJobContext.LogLine line = lines.get(i);
-                batch.add(ExecutorCallbackLogBatchRequest.LogLine.builder()
-                        .seqNo(seq++)
-                        .logTime(line.time())
-                        .logContent(line.content())
-                        .build());
-            }
+        private void start() {
+            long interval = Math.max(100L, properties.getRuntime().getExecutorLogFlushIntervalMs());
+            flushFuture = logFlushScheduler.scheduleAtFixedRate(this::submitFlush, interval, interval, TimeUnit.MILLISECONDS);
+        }
 
-            boolean ok = oasisAdminClient.callbackLogBatch(ExecutorCallbackLogBatchRequest.builder()
-                    .fireLogId(request.getFireLogId())
-                    .logs(batch)
-                    .build());
-            if (!ok) {
-                throw new IllegalStateException("admin rejected log batch, fireLogId=" + request.getFireLogId());
+        private void stop() {
+            ScheduledFuture<?> future = flushFuture;
+            if (future != null) {
+                future.cancel(false);
+            }
+        }
+
+        private void onLog() {
+            if (context.getLogBuffer().pendingCount() >= properties.getRuntime().getExecutorLogFlushBatch()) {
+                submitFlush();
+            }
+        }
+
+        private void submitFlush() {
+            try {
+                callbackPool.execute(this::flush);
+            } catch (RejectedExecutionException e) {
+                log.debug("log flush rejected, fireLogId={}", request.getFireLogId());
+            }
+        }
+
+        private void flush() {
+            if (!flushing.compareAndSet(false, true)) {
+                return;
+            }
+            try {
+                LogRingBuffer buffer = context.getLogBuffer();
+                int batchSize = Math.min(500, Math.max(1, properties.getRuntime().getExecutorLogFlushBatch()));
+                while (true) {
+                    List<LogRingBuffer.LogEntry> pending = buffer.pending();
+                    if (pending.isEmpty()) {
+                        return;
+                    }
+                    for (int start = 0; start < pending.size(); start += batchSize) {
+                        List<LogRingBuffer.LogEntry> batch = pending.subList(start, Math.min(start + batchSize, pending.size()));
+                        List<ExecutorLogStreamRequest.LogLine> lines = new ArrayList<>(batch.size());
+                        for (LogRingBuffer.LogEntry entry : batch) {
+                            lines.add(ExecutorLogStreamRequest.LogLine.builder()
+                                    .seqNo((int) entry.seqNo())
+                                    .logTime(entry.logTime())
+                                    .logContent(entry.content())
+                                    .build());
+                        }
+                        ExecutorLogStreamRequest streamRequest = ExecutorLogStreamRequest.builder()
+                                .fireLogId(request.getFireLogId())
+                                .seqNoStart((int) batch.get(0).seqNo())
+                                .seqNoEnd((int) batch.get(batch.size() - 1).seqNo())
+                                .logs(lines)
+                                .build();
+                        boolean ok;
+                        try {
+                            ok = oasisAdminClient.logStream(streamRequest);
+                        } catch (Exception e) {
+                            log.warn("log stream failed, fireLogId={}, seq={}..{}", request.getFireLogId(),
+                                    streamRequest.getSeqNoStart(), streamRequest.getSeqNoEnd(), e);
+                            return;
+                        }
+                        if (!ok) {
+                            log.warn("admin rejected log stream, fireLogId={}, seq={}..{}", request.getFireLogId(),
+                                    streamRequest.getSeqNoStart(), streamRequest.getSeqNoEnd());
+                            return;
+                        }
+                        buffer.markFlushed(batch.get(batch.size() - 1).seqNo());
+                    }
+                }
+            } finally {
+                flushing.set(false);
             }
         }
     }
@@ -246,6 +325,7 @@ public class OasisExecutionService {
         awaitQuietly(callbackPool, awaitSeconds);
         callbackPool.shutdownNow();
         timeoutScheduler.shutdownNow();
+        logFlushScheduler.shutdownNow();
     }
 
     private void awaitQuietly(ExecutorService executor, long awaitSeconds) {

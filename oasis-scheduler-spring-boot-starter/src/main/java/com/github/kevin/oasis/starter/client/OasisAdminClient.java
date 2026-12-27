@@ -6,6 +6,7 @@ import com.github.kevin.oasis.starter.autoconfigure.OasisSchedulerProperties;
 import com.github.kevin.oasis.starter.model.ExecutorCallbackLogRequest;
 import com.github.kevin.oasis.starter.model.ExecutorCallbackLogBatchRequest;
 import com.github.kevin.oasis.starter.model.ExecutorCallbackResultRequest;
+import com.github.kevin.oasis.starter.model.ExecutorLogStreamRequest;
 import com.github.kevin.oasis.starter.model.ExecutorHeartbeatRequest;
 import com.github.kevin.oasis.starter.model.ExecutorRegisterRequest;
 import com.github.kevin.oasis.starter.util.SignatureUtil;
@@ -60,6 +61,10 @@ public class OasisAdminClient {
 
     public boolean callbackLogBatch(ExecutorCallbackLogBatchRequest request) {
         return post("/executor/callback/log/batch", request);
+    }
+
+    public boolean logStream(ExecutorLogStreamRequest request) {
+        return post("/executor/log-stream", request);
     }
 
     private boolean post(String path, Object body) {

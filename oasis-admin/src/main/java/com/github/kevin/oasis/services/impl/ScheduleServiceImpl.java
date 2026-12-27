@@ -44,6 +44,7 @@ public class ScheduleServiceImpl implements ScheduleService {
     private final ScheduleTimeWheelDispatcher scheduleTimeWheelDispatcher;
     private final ScheduleTypeStrategyRegistry scheduleTypeStrategyRegistry;
     private final SchedulerRuntimeProperties runtimeProperties;
+    private final JobLogChunkDao jobLogChunkDao;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -203,6 +204,31 @@ public class ScheduleServiceImpl implements ScheduleService {
             throw new BusinessException(ResponseStatusEnums.FAIL.getCode(), "日志不存在");
         }
         return vo;
+    }
+
+    @Override
+    public JobLogStreamResponse getLogChunks(Long id, Integer afterSeqNo, Integer limit) {
+        JobLogVO log = jobFireLogDao.selectLogDetailById(id);
+        if (log == null) {
+            throw new BusinessException(ResponseStatusEnums.FAIL.getCode(), "日志不存在");
+        }
+        int after = afterSeqNo == null || afterSeqNo < 0 ? 0 : afterSeqNo;
+        int size = limit == null || limit < 1 ? 500 : Math.min(limit, 1000);
+        List<JobLogChunk> chunks = jobLogChunkDao.selectAfterSeq(id, after, size);
+        List<JobLogChunkVO> records = chunks == null ? List.of() : chunks.stream()
+                .map(chunk -> JobLogChunkVO.builder()
+                        .seqNo(chunk.getSeqNo())
+                        .logTime(chunk.getLogTime())
+                        .logContent(chunk.getLogContent())
+                        .build())
+                .collect(Collectors.toList());
+        int lastSeqNo = records.isEmpty() ? after : records.get(records.size() - 1).getSeqNo();
+        return JobLogStreamResponse.builder()
+                .fireLogId(id)
+                .status(log.getStatus())
+                .lastSeqNo(lastSeqNo)
+                .records(records)
+                .build();
     }
 
     @Override
