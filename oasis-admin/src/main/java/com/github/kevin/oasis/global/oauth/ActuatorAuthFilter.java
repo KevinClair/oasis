@@ -2,6 +2,7 @@ package com.github.kevin.oasis.global.oauth;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.kevin.oasis.common.ResponseStatusEnums;
+import com.github.kevin.oasis.config.MetricsProperties;
 import com.github.kevin.oasis.models.base.Response;
 import com.github.kevin.oasis.utils.JwtTokenUtils;
 import jakarta.servlet.FilterChain;
@@ -14,6 +15,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.Objects;
 
 /**
@@ -21,6 +24,10 @@ import java.util.Objects;
  * <p>
  * 必须用 Servlet Filter 而非 MVC 拦截器：actuator 端点走独立的 HandlerMapping，
  * WebMvcConfigurer 注册的拦截器对其不生效（实测匿名仍可拉取 prometheus 指标）。
+ * <p>
+ * 例外：配置 oasis.metrics.scrape-token 后，/actuator/prometheus 额外接受
+ * Authorization: Bearer &lt;scrapeToken&gt;，供 Prometheus 使用长期抓取凭证；
+ * 其余 actuator 端点仍只认登录 JWT。
  */
 @Component
 @RequiredArgsConstructor
@@ -29,6 +36,8 @@ public class ActuatorAuthFilter extends OncePerRequestFilter {
     private static final String BEARER_PREFIX = "Bearer ";
 
     private final JwtTokenUtils jwtTokenUtils;
+
+    private final MetricsProperties metricsProperties;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -43,6 +52,10 @@ public class ActuatorAuthFilter extends OncePerRequestFilter {
 
         if (path.startsWith("/actuator") && !path.startsWith("/actuator/health")) {
             String token = request.getHeader(HttpHeaders.AUTHORIZATION);
+            if (path.equals("/actuator/prometheus") && matchesScrapeToken(token)) {
+                filterChain.doFilter(request, response);
+                return;
+            }
             ResponseStatusEnums status = null;
             if (token == null || token.isEmpty() || !token.startsWith(BEARER_PREFIX)) {
                 status = ResponseStatusEnums.NEED_LOGIN;
@@ -59,5 +72,19 @@ public class ActuatorAuthFilter extends OncePerRequestFilter {
         }
 
         filterChain.doFilter(request, response);
+    }
+
+    /**
+     * 常数时间比较抓取 token，避免时序侧信道；未配置时一律不匹配。
+     */
+    private boolean matchesScrapeToken(String authorization) {
+        String scrapeToken = metricsProperties.getScrapeToken();
+        if (scrapeToken == null || scrapeToken.isBlank()
+                || authorization == null || !authorization.startsWith(BEARER_PREFIX)) {
+            return false;
+        }
+        return MessageDigest.isEqual(
+                scrapeToken.getBytes(StandardCharsets.UTF_8),
+                authorization.substring(BEARER_PREFIX.length()).getBytes(StandardCharsets.UTF_8));
     }
 }

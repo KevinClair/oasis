@@ -24,7 +24,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 @Configuration
 @EnableScheduling
-@EnableConfigurationProperties({SchedulerRuntimeProperties.class, JwtProperties.class, WebSecurityProperties.class})
+@EnableConfigurationProperties({SchedulerRuntimeProperties.class, JwtProperties.class, WebSecurityProperties.class, MetricsProperties.class})
 public class SchedulerRuntimeConfig {
 
     @Bean(name = "schedulerTaskScheduler")

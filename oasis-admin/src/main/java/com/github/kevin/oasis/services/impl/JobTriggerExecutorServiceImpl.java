@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.kevin.oasis.config.SchedulerRuntimeProperties;
 import com.github.kevin.oasis.dao.DispatchQueueDao;
 import com.github.kevin.oasis.dao.JobFireLogDao;
+import com.github.kevin.oasis.global.metrics.SchedulerMetrics;
 import com.github.kevin.oasis.models.entity.DispatchQueue;
 import com.github.kevin.oasis.models.entity.JobFireLog;
 import com.github.kevin.oasis.models.entity.JobInfo;
@@ -42,6 +43,7 @@ public class JobTriggerExecutorServiceImpl implements JobTriggerExecutorService 
     @Qualifier("triggerExecutor")
     private final ThreadPoolExecutor triggerExecutor;
     private final PlatformTransactionManager transactionManager;
+    private final SchedulerMetrics schedulerMetrics;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -76,6 +78,7 @@ public class JobTriggerExecutorServiceImpl implements JobTriggerExecutorService 
      */
     @Override
     public Long trigger(JobInfo jobInfo, String triggerType, String triggerParam, Integer attemptNo) {
+        long startNanos = System.nanoTime();
         int realAttempt = attemptNo == null || attemptNo <= 0 ? 1 : attemptNo;
 
         // 阶段 A：短事务内完成阻塞策略检查与执行日志落库
@@ -103,29 +106,36 @@ public class JobTriggerExecutorServiceImpl implements JobTriggerExecutorService 
             return null;
         }
 
-        // 阶段 B：网络下发，无事务
-        DispatchResult dispatchResult = executorDispatchService.dispatch(jobInfo, fireLogId, realAttempt, triggerParam);
+        try {
+            // 阶段 B：网络下发，无事务
+            DispatchResult dispatchResult = executorDispatchService.dispatch(jobInfo, fireLogId, realAttempt, triggerParam);
 
-        // 阶段 C：短事务内更新状态并入队补偿
-        transactionTemplate.executeWithoutResult(status -> {
-            boolean enqueueRetry = shouldEnqueueRetry(jobInfo, dispatchResult);
+            // 阶段 C：短事务内更新状态并入队补偿
+            transactionTemplate.executeWithoutResult(status -> {
+                boolean enqueueRetry = shouldEnqueueRetry(jobInfo, dispatchResult);
 
-            JobFireLog dispatchLog = JobFireLog.builder()
-                    .id(fireLogId)
-                    .attemptNo(realAttempt)
-                    .executorAddress(dispatchResult.getExecutorAddress())
-                    .status(dispatchResult.isSuccess() ? "RUNNING" : (enqueueRetry ? "PENDING" : "FAILED"))
-                    .errorMessage(dispatchResult.getErrorMessage())
-                    .finishTime(dispatchResult.isSuccess() || enqueueRetry ? null : System.currentTimeMillis())
-                    .build();
-            jobFireLogDao.updateDispatch(dispatchLog);
+                JobFireLog dispatchLog = JobFireLog.builder()
+                        .id(fireLogId)
+                        .attemptNo(realAttempt)
+                        .executorAddress(dispatchResult.getExecutorAddress())
+                        .status(dispatchResult.isSuccess() ? "RUNNING" : (enqueueRetry ? "PENDING" : "FAILED"))
+                        .errorMessage(dispatchResult.getErrorMessage())
+                        .finishTime(dispatchResult.isSuccess() || enqueueRetry ? null : System.currentTimeMillis())
+                        .build();
+                jobFireLogDao.updateDispatch(dispatchLog);
 
-            if (enqueueRetry) {
-                enqueueRetryRecord(jobInfo, fireLogId, realAttempt, dispatchResult, triggerParam);
-            }
-        });
+                if (enqueueRetry) {
+                    enqueueRetryRecord(jobInfo, fireLogId, realAttempt, dispatchResult, triggerParam);
+                }
+            });
 
-        return fireLogId;
+            schedulerMetrics.recordTrigger(dispatchResult.isSuccess(), System.nanoTime() - startNanos);
+            return fireLogId;
+        } catch (RuntimeException e) {
+            // 下发/落库异常同样计为失败触发，保证 result=failure 速率完整
+            schedulerMetrics.recordTrigger(false, System.nanoTime() - startNanos);
+            throw e;
+        }
     }
 
     /**

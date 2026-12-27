@@ -3,6 +3,7 @@ package com.github.kevin.oasis.services.impl.timewheel;
 import com.github.kevin.oasis.config.SchedulerRuntimeProperties;
 import com.github.kevin.oasis.dao.JobInfoDao;
 import com.github.kevin.oasis.dao.JobScheduleDao;
+import com.github.kevin.oasis.global.metrics.SchedulerMetrics;
 import com.github.kevin.oasis.models.entity.JobInfo;
 import com.github.kevin.oasis.models.entity.JobSchedule;
 import com.github.kevin.oasis.services.JobTriggerExecutorService;
@@ -34,8 +35,14 @@ public class ScheduleTimeWheelDispatcher {
     private final JobTriggerExecutorService jobTriggerExecutorService;
     private final ShardLeaseCoordinator shardLeaseCoordinator;
     private final TriggerPlanComputer triggerPlanComputer;
+    private final SchedulerMetrics schedulerMetrics;
 
     private ScheduleTimeWheel timeWheel;
+
+    /**
+     * 上一次 tick 的时间戳，用于计算 tick 滞后（oasis_timewheel_tick_lag）。
+     */
+    private long lastTickAt;
 
     /**
      * 预加载轮次计数，用于低频执行去重表清理。
@@ -85,6 +92,11 @@ public class ScheduleTimeWheelDispatcher {
         }
 
         long now = System.currentTimeMillis();
+        // fixedDelay 语义下实际间隔 = tickMs + 上轮耗时；超出配置间隔的部分即 tick 滞后。
+        if (lastTickAt > 0) {
+            schedulerMetrics.setTimewheelTickLagMs(now - lastTickAt - runtimeProperties.getTimeWheelTickMs());
+        }
+        lastTickAt = now;
         List<ScheduleWheelTask> dueTasks = timeWheel.pollDueTasks(now);
         if (dueTasks.isEmpty()) {
             return;
