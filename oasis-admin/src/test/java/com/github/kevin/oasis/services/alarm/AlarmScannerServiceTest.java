@@ -155,4 +155,27 @@ class AlarmScannerServiceTest {
         service.scanFailedJobs();
         assertTrue(lastScanTime() >= before);
     }
+
+    @Test
+    void alarmContentIncludesTriggerTimeAndFireLogId() {
+        LocalDateTime t = LocalDateTime.now().withNano(0);
+        JobFireLog fireLog = failedLog(1, 10, t);
+        fireLog.setTriggerTime(1700000000000L);
+        when(jobFireLogDao.selectFailedSince(anyLong(), anyInt())).thenReturn(List.of(fireLog));
+        when(jobInfoDao.selectByIds(anyList())).thenReturn(List.of(job(10, "app")));
+        when(jobAlarmPolicyDao.selectByJobIds(anyList())).thenReturn(List.of());
+        when(appAlarmTemplateDao.selectByAppCodes(anyList())).thenReturn(List.of(enabledTemplate("app")));
+        when(jobAlarmEventDao.selectLatestByJobId(10L)).thenReturn(null);
+        when(jobAlarmEventDao.insert(any())).thenReturn(1);
+
+        service.scanFailedJobs();
+
+        ArgumentCaptor<JobAlarmEvent> captor = ArgumentCaptor.forClass(JobAlarmEvent.class);
+        verify(jobAlarmEventDao).insert(captor.capture());
+        String content = captor.getValue().getAlarmContent();
+        assertTrue(content.contains("任务: job-10"));
+        assertTrue(content.contains("执行日志ID: 1"));
+        assertTrue(content.contains("触发时间: "));
+        assertTrue(content.contains("失败原因: boom"));
+    }
 }

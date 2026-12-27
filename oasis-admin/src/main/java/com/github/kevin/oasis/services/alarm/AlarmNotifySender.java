@@ -1,6 +1,6 @@
 package com.github.kevin.oasis.services.alarm;
 
-import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.kevin.oasis.config.SchedulerRuntimeProperties;
 import com.github.kevin.oasis.dao.JobAlarmEventDao;
@@ -109,7 +109,8 @@ public class AlarmNotifySender {
                 continue;
             }
 
-            boolean ok = notifier.send(receiverText, title, content);
+            String channelReceiver = resolveChannelReceiver(channels, ch, receiverText);
+            boolean ok = notifier.send(channelReceiver, title, content);
             if (ok) {
                 anySuccess = true;
                 response.append(ch).append(":OK; ");
@@ -121,7 +122,7 @@ public class AlarmNotifySender {
             jobAlarmNotifyRecordDao.insert(JobAlarmNotifyRecord.builder()
                     .alarmEventId(event.getId())
                     .channel(ch)
-                    .receiver(receiverText)
+                    .receiver(channelReceiver)
                     .sendStatus(ok ? "SUCCESS" : "FAILED")
                     .responseMessage(ok ? "OK" : "send failed")
                     .sendTime(System.currentTimeMillis())
@@ -143,11 +144,20 @@ public class AlarmNotifySender {
         String trimmed = value.trim();
         if (trimmed.startsWith("[")) {
             try {
-                List<String> parsed = objectMapper.readValue(trimmed, new TypeReference<List<String>>() {});
+                JsonNode array = objectMapper.readTree(trimmed);
                 List<String> result = new ArrayList<>();
-                for (String item : parsed) {
-                    if (item != null && !item.isBlank()) {
-                        result.add(item.trim());
+                if (array.isArray()) {
+                    for (JsonNode item : array) {
+                        String text = null;
+                        if (item.isTextual()) {
+                            text = item.asText();
+                        } else if (item.isObject()) {
+                            text = item.hasNonNull("channel") ? item.get("channel").asText()
+                                    : item.path("name").asText(null);
+                        }
+                        if (text != null && !text.isBlank()) {
+                            result.add(text.trim());
+                        }
                     }
                 }
                 return result;
@@ -162,6 +172,41 @@ public class AlarmNotifySender {
             }
         }
         return result;
+    }
+
+    /**
+     * 支持在 channels JSON 中直接配置通道接收地址，例如：
+     * [{"channel":"FEISHU","webhook":"https://open.feishu.cn/open-apis/bot/v2/hook/xxx"}]。
+     * 未配置时回退到 receivers 解析结果。
+     */
+    private String resolveChannelReceiver(String channels, String channel, String defaultReceiver) {
+        if (channels == null || !channels.trim().startsWith("[")) {
+            return defaultReceiver;
+        }
+        try {
+            JsonNode array = objectMapper.readTree(channels.trim());
+            if (!array.isArray()) {
+                return defaultReceiver;
+            }
+            for (JsonNode item : array) {
+                if (!item.isObject()) {
+                    continue;
+                }
+                String name = item.hasNonNull("channel") ? item.get("channel").asText()
+                        : item.path("name").asText("");
+                if (!channel.equalsIgnoreCase(name)) {
+                    continue;
+                }
+                String webhook = item.hasNonNull("webhook") ? item.get("webhook").asText()
+                        : item.path("url").asText(null);
+                if (webhook != null && !webhook.isBlank()) {
+                    return webhook.trim();
+                }
+            }
+        } catch (Exception e) {
+            log.warn("告警通道接收地址解析失败，回退 receivers, channels={}", channels);
+        }
+        return defaultReceiver;
     }
 
     private void updateEventStatus(JobAlarmEvent event, String status, String responseMessage) {

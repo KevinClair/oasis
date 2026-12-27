@@ -8,7 +8,10 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import java.time.Instant;
+import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -30,6 +33,8 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 @Slf4j
 public class AlarmScannerService {
+
+    private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     private final SchedulerRuntimeProperties runtimeProperties;
     private final JobFireLogDao jobFireLogDao;
@@ -158,12 +163,14 @@ public class AlarmScannerService {
 
         // 构建告警内容
         String title = "任务执行失败 - " + jobInfo.getJobName();
+        long triggerTime = fireLog.getTriggerTime() != null ? fireLog.getTriggerTime() : now;
         String content = String.format(
-                "应用: %s\n任务: %s\nHandler: %s\n执行日志ID: %d\n失败原因: %s",
+                "应用: %s\n任务: %s\nHandler: %s\n执行日志ID: %d\n触发时间: %s\n失败原因: %s",
                 jobInfo.getAppCode(),
                 jobInfo.getJobName(),
                 jobInfo.getHandlerName(),
                 fireLog.getId(),
+                TIME_FORMATTER.format(LocalDateTime.ofInstant(Instant.ofEpochMilli(triggerTime), ZoneId.systemDefault())),
                 fireLog.getErrorMessage() != null ? fireLog.getErrorMessage() : "未知"
         );
 
