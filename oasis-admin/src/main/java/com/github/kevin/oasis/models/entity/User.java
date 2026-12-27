@@ -43,6 +43,11 @@ public class User {
     private String password;
 
     /**
+     * 密码是否已使用 BCrypt 加密
+     */
+    private Boolean isEncrypted;
+
+    /**
      * 昵称
      */
     private String nickName;
