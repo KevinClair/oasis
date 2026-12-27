@@ -3,6 +3,7 @@ package com.github.kevin.oasis.models.vo.systemManage;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import lombok.Data;
+import lombok.ToString;
 
 import java.util.List;
 
@@ -36,6 +37,7 @@ public class UserSaveRequest {
     /**
      * 密码（新增时必填）
      */
+    @ToString.Exclude
     private String password;
 
     /**

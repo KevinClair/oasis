@@ -179,6 +179,7 @@ public class UserManageServiceImpl implements UserManageService {
                     .userAccount(request.getUserAccount())
                     .userName(request.getUserName())
                     .password(BCryptUtil.encode(request.getPassword()))
+                    .isEncrypted(true)
                     .nickName(request.getNickName())
                     .userGender(request.getUserGender())
                     .email(request.getEmail())
@@ -214,7 +215,8 @@ public class UserManageServiceImpl implements UserManageService {
             user.setUserAccount(request.getUserAccount());
             user.setUserName(request.getUserName());
             if (StringUtils.hasText(request.getPassword())) {
-                user.setPassword(request.getPassword()); // TODO: 需要加密
+                user.setPassword(BCryptUtil.encode(request.getPassword()));
+                user.setIsEncrypted(true);
             }
             user.setNickName(request.getNickName());
             user.setUserGender(request.getUserGender());
