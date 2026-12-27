@@ -7,16 +7,20 @@ import com.github.kevin.oasis.dao.JobFireLogDao;
 import com.github.kevin.oasis.dao.JobLogChunkDao;
 import com.github.kevin.oasis.models.entity.Application;
 import com.github.kevin.oasis.models.entity.JobFireLog;
+import com.github.kevin.oasis.models.entity.JobLogChunk;
 import com.github.kevin.oasis.models.vo.executor.ExecutorCallbackResultRequest;
+import com.github.kevin.oasis.models.vo.executor.ExecutorLogStreamRequest;
 import com.github.kevin.oasis.models.vo.executor.ExecutorRegisterRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
+import org.mockito.ArgumentCaptor;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.*;
 
 /**
@@ -195,5 +199,46 @@ class ExecutorGatewayServiceImplTest {
 
         assertTrue(service.register(req));
         verify(executorNodeDao).insert(any());
+    }
+
+    @Test
+    void logStreamUpsertsChunksWithSeqRange() {
+        stubOwnership("app");
+        when(jobLogChunkDao.upsertBatch(anyList())).thenReturn(2);
+
+        assertTrue(service.logStream("app", streamRequest(1, 2)));
+
+        ArgumentCaptor<java.util.List<JobLogChunk>> captor = ArgumentCaptor.forClass(java.util.List.class);
+        verify(jobLogChunkDao).upsertBatch(captor.capture());
+        assertEquals(2, captor.getValue().size());
+        assertEquals(1, captor.getValue().get(0).getSeqNo());
+        assertEquals(2, captor.getValue().get(1).getSeqNo());
+    }
+
+    @Test
+    void logStreamRejectsSeqRangeMismatch() {
+        stubOwnership("app");
+        ExecutorLogStreamRequest request = streamRequest(1, 2);
+        request.setSeqNoEnd(3);
+
+        assertThrows(BusinessException.class, () -> service.logStream("app", request));
+        verify(jobLogChunkDao, never()).upsertBatch(anyList());
+    }
+
+    private ExecutorLogStreamRequest streamRequest(int start, int end) {
+        ExecutorLogStreamRequest request = new ExecutorLogStreamRequest();
+        request.setFireLogId(100L);
+        request.setSeqNoStart(start);
+        request.setSeqNoEnd(end);
+        java.util.List<ExecutorLogStreamRequest.LogLine> lines = new java.util.ArrayList<>();
+        for (int seq = start; seq <= end; seq++) {
+            ExecutorLogStreamRequest.LogLine line = new ExecutorLogStreamRequest.LogLine();
+            line.setSeqNo(seq);
+            line.setLogTime(1000L + seq);
+            line.setLogContent("line-" + seq);
+            lines.add(line);
+        }
+        request.setLogs(lines);
+        return request;
     }
 }

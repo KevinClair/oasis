@@ -1,11 +1,14 @@
 package com.github.kevin.oasis.services.impl;
 
 import com.github.kevin.oasis.dao.*;
+import com.github.kevin.oasis.models.entity.JobLogChunk;
 import com.github.kevin.oasis.models.entity.JobInfo;
 import com.github.kevin.oasis.models.entity.JobSchedule;
 import com.github.kevin.oasis.models.vo.schedule.DispatchQueueListRequest;
 import com.github.kevin.oasis.models.vo.schedule.JobListRequest;
 import com.github.kevin.oasis.models.vo.schedule.JobListResponse;
+import com.github.kevin.oasis.models.vo.schedule.JobLogStreamResponse;
+import com.github.kevin.oasis.models.vo.schedule.JobLogVO;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -33,14 +36,18 @@ class ScheduleServiceImplTest {
     private JobScheduleDao jobScheduleDao;
     @Mock
     private DispatchQueueDao dispatchQueueDao;
+    @Mock
+    private JobFireLogDao jobFireLogDao;
+    @Mock
+    private JobLogChunkDao jobLogChunkDao;
 
     private ScheduleServiceImpl service;
 
     @BeforeEach
     void setUp() {
         service = new ScheduleServiceImpl(
-                jobInfoDao, jobScheduleDao, null, null, null, null, null,
-                dispatchQueueDao, null, null, null, null, null);
+                jobInfoDao, jobScheduleDao, jobFireLogDao, null, null, null, null,
+                dispatchQueueDao, null, null, null, null, null, jobLogChunkDao);
     }
 
     @Test
@@ -89,5 +96,20 @@ class ScheduleServiceImplTest {
         assertEquals(222L, response.getRecords().get(1).getNextTriggerTime());
         verify(jobScheduleDao, times(1)).selectByJobIds(anyList());
         verify(jobScheduleDao, never()).selectByJobId(anyLong());
+    }
+
+    @Test
+    void logChunksPollIncrementallyBySeqNo() {
+        when(jobFireLogDao.selectLogDetailById(1L)).thenReturn(JobLogVO.builder().id(1L).status("RUNNING").build());
+        when(jobLogChunkDao.selectAfterSeq(1L, 0, 500)).thenReturn(List.of(
+                JobLogChunk.builder().seqNo(1).logTime(10L).logContent("a").build(),
+                JobLogChunk.builder().seqNo(2).logTime(20L).logContent("b").build()));
+
+        JobLogStreamResponse response = service.getLogChunks(1L, null, null);
+
+        assertEquals("RUNNING", response.getStatus());
+        assertEquals(2, response.getLastSeqNo());
+        assertEquals(2, response.getRecords().size());
+        assertEquals("b", response.getRecords().get(1).getLogContent());
     }
 }

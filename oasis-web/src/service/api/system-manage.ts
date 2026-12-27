@@ -337,6 +337,15 @@ export function fetchGetScheduleLogDetail(id: number) {
   });
 }
 
+/** get schedule log chunks for real-time polling */
+export function fetchGetScheduleLogChunks(id: number, afterSeqNo = 0) {
+  return request<Api.SystemManage.ScheduleLogChunkList>({
+    url: `/schedule/log/${id}/chunks`,
+    method: 'get',
+    params: { afterSeqNo }
+  });
+}
+
 /** get dispatch queue overview */
 export function fetchGetDispatchQueueOverview() {
   return request<Api.SystemManage.DispatchQueueOverview>({

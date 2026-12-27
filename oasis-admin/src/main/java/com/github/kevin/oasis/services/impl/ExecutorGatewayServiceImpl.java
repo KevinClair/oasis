@@ -13,6 +13,7 @@ import com.github.kevin.oasis.models.entity.JobLogChunk;
 import com.github.kevin.oasis.models.vo.executor.ExecutorCallbackLogBatchRequest;
 import com.github.kevin.oasis.models.vo.executor.ExecutorCallbackLogRequest;
 import com.github.kevin.oasis.models.vo.executor.ExecutorCallbackResultRequest;
+import com.github.kevin.oasis.models.vo.executor.ExecutorLogStreamRequest;
 import com.github.kevin.oasis.models.vo.executor.ExecutorHeartbeatRequest;
 import com.github.kevin.oasis.models.vo.executor.ExecutorRegisterRequest;
 import com.github.kevin.oasis.services.ExecutorGatewayService;
@@ -177,6 +178,34 @@ public class ExecutorGatewayServiceImpl implements ExecutorGatewayService {
         if (lines.size() > MAX_BATCH_LINES) {
             throw new BusinessException(ResponseStatusEnums.FAIL.getCode(),
                     "单批日志行数超过上限 " + MAX_BATCH_LINES);
+        }
+
+        List<JobLogChunk> chunks = lines.stream()
+                .map(line -> JobLogChunk.builder()
+                        .fireLogId(request.getFireLogId())
+                        .seqNo(line.getSeqNo())
+                        .logTime(line.getLogTime())
+                        .logContent(line.getLogContent())
+                        .build())
+                .collect(Collectors.toList());
+        return jobLogChunkDao.upsertBatch(chunks) > 0;
+    }
+
+    @Override
+    public boolean logStream(String appCode, ExecutorLogStreamRequest request) {
+        verifyFireLogOwnership(appCode, request.getFireLogId());
+
+        List<ExecutorLogStreamRequest.LogLine> lines = request.getLogs();
+        if (lines == null || lines.isEmpty()) {
+            return true;
+        }
+        if (lines.size() > MAX_BATCH_LINES) {
+            throw new BusinessException(ResponseStatusEnums.FAIL.getCode(),
+                    "单批日志行数超过上限 " + MAX_BATCH_LINES);
+        }
+        if (!request.getSeqNoStart().equals(lines.get(0).getSeqNo())
+                || !request.getSeqNoEnd().equals(lines.get(lines.size() - 1).getSeqNo())) {
+            throw new BusinessException(ResponseStatusEnums.FAIL.getCode(), "日志 seq_no 范围与内容不一致");
         }
 
         List<JobLogChunk> chunks = lines.stream()

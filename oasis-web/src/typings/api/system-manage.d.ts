@@ -401,6 +401,19 @@ declare namespace Api {
 
     type ScheduleLogList = Common.PaginatingQueryRecord<ScheduleLog>;
 
+    type ScheduleLogChunk = {
+      seqNo: number;
+      logTime: number;
+      logContent: string;
+    };
+
+    type ScheduleLogChunkList = {
+      fireLogId: number;
+      status: string;
+      lastSeqNo: number;
+      records: ScheduleLogChunk[];
+    };
+
     type DispatchQueueOverview = {
       pendingCount: number;
       processingCount: number;

@@ -16,6 +16,8 @@ public interface ScheduleService {
 
     JobLogVO getLogDetail(Long id);
 
+    JobLogStreamResponse getLogChunks(Long id, Integer afterSeqNo, Integer limit);
+
     AppAlarmTemplateVO getAppAlarmTemplate(String appCode);
 
     int saveAppAlarmTemplate(AppAlarmTemplateSaveRequest request);

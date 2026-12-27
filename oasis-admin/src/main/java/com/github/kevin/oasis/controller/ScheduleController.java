@@ -61,6 +61,14 @@ public class ScheduleController {
         return Response.success(scheduleService.getLogDetail(id));
     }
 
+    @GetMapping("/log/{id}/chunks")
+    @Permission
+    public Response<JobLogStreamResponse> getLogChunks(@PathVariable Long id,
+                                                       @RequestParam(required = false) Integer afterSeqNo,
+                                                       @RequestParam(required = false) Integer limit) {
+        return Response.success(scheduleService.getLogChunks(id, afterSeqNo, limit));
+    }
+
     @GetMapping("/app/{appCode}/alarm-template")
     @Permission
     public Response<AppAlarmTemplateVO> getAppAlarmTemplate(@PathVariable String appCode) {

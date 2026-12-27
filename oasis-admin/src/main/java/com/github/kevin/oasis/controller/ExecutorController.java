@@ -4,6 +4,7 @@ import com.github.kevin.oasis.models.base.Response;
 import com.github.kevin.oasis.models.vo.executor.ExecutorCallbackLogBatchRequest;
 import com.github.kevin.oasis.models.vo.executor.ExecutorCallbackLogRequest;
 import com.github.kevin.oasis.models.vo.executor.ExecutorCallbackResultRequest;
+import com.github.kevin.oasis.models.vo.executor.ExecutorLogStreamRequest;
 import com.github.kevin.oasis.models.vo.executor.ExecutorHeartbeatRequest;
 import com.github.kevin.oasis.models.vo.executor.ExecutorRegisterRequest;
 import com.github.kevin.oasis.services.ExecutorAuthService;
@@ -56,5 +57,12 @@ public class ExecutorController {
                                               @Valid @RequestBody ExecutorCallbackLogBatchRequest request) {
         String appCode = executorAuthService.verifyAndGetAppCode(servletRequest, request);
         return Response.success(executorGatewayService.callbackLogBatch(appCode, request));
+    }
+
+    @PostMapping("/log-stream")
+    public Response<Boolean> logStream(HttpServletRequest servletRequest,
+                                       @Valid @RequestBody ExecutorLogStreamRequest request) {
+        String appCode = executorAuthService.verifyAndGetAppCode(servletRequest, request);
+        return Response.success(executorGatewayService.logStream(appCode, request));
     }
 }

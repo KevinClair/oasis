@@ -21,6 +21,15 @@
             log_content = VALUES(log_content)
     </insert>
 
+    <select id="selectAfterSeq" resultType="com.github.kevin.oasis.models.entity.JobLogChunk">
+        SELECT id, fire_log_id, seq_no, log_time, log_content, create_time
+        FROM job_log_chunk
+        WHERE fire_log_id = #{fireLogId}
+          AND seq_no <![CDATA[ > ]]> #{afterSeqNo}
+        ORDER BY seq_no ASC
+        LIMIT #{limit}
+    </select>
+
     <delete id="deleteBefore">
         DELETE FROM job_log_chunk
         WHERE create_time <![CDATA[ < ]]> FROM_UNIXTIME(#{cutoffMillis} / 1000)

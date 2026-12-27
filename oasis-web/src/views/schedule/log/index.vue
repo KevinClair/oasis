@@ -1,9 +1,9 @@
 <script setup lang="tsx">
-import { reactive, ref } from 'vue';
+import { nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { NButton, NTag } from 'naive-ui';
 import { defaultTransform, useNaivePaginatedTable } from '@/hooks/common/table';
-import { fetchGetScheduleLogDetail, fetchGetScheduleLogList } from '@/service/api';
+import { fetchGetScheduleLogChunks, fetchGetScheduleLogDetail, fetchGetScheduleLogList } from '@/service/api';
 import { useAppStore } from '@/store/modules/app';
 
 const appStore = useAppStore();
@@ -31,6 +31,11 @@ const statusOptions = [
 const detailVisible = ref(false);
 const detailLoading = ref(false);
 const detailData = ref<Api.SystemManage.ScheduleLog | null>(null);
+const logChunks = ref<Api.SystemManage.ScheduleLogChunk[]>([]);
+const logContainer = ref<HTMLDivElement | null>(null);
+let logTimer: ReturnType<typeof setInterval> | null = null;
+let logPollingId: number | null = null;
+let lastLogSeqNo = 0;
 
 const { columns, data, loading, getDataByPage, mobilePagination } = useNaivePaginatedTable({
   api: () => fetchGetScheduleLogList(searchParams),
@@ -113,6 +118,7 @@ const { columns, data, loading, getDataByPage, mobilePagination } = useNaivePagi
 async function openDetail(id: number) {
   detailVisible.value = true;
   detailLoading.value = true;
+  startLogPolling(id);
   try {
     const { data, error } = await fetchGetScheduleLogDetail(id);
     if (!error && data) {
@@ -122,6 +128,51 @@ async function openDetail(id: number) {
     detailLoading.value = false;
   }
 }
+
+function stopLogPolling() {
+  if (logTimer) {
+    clearInterval(logTimer);
+    logTimer = null;
+  }
+  logPollingId = null;
+}
+
+function startLogPolling(id: number) {
+  stopLogPolling();
+  logChunks.value = [];
+  lastLogSeqNo = 0;
+  logPollingId = id;
+  pollLogChunks();
+  logTimer = setInterval(pollLogChunks, 2000);
+}
+
+async function pollLogChunks() {
+  if (!logPollingId) return;
+  const { data, error } = await fetchGetScheduleLogChunks(logPollingId, lastLogSeqNo);
+  if (error || !data) return;
+
+  if (data.records?.length) {
+    logChunks.value.push(...data.records);
+    lastLogSeqNo = data.lastSeqNo;
+    await nextTick();
+    if (logContainer.value) {
+      logContainer.value.scrollTop = logContainer.value.scrollHeight;
+    }
+  }
+
+  if (detailData.value && data.status) {
+    detailData.value.status = data.status;
+  }
+  if (data.status !== 'PENDING' && data.status !== 'RUNNING') {
+    stopLogPolling();
+  }
+}
+
+watch(detailVisible, visible => {
+  if (!visible) stopLogPolling();
+});
+
+onBeforeUnmount(stopLogPolling);
 
 function resetSearch() {
   searchParams.current = 1;
@@ -178,25 +229,38 @@ function resetSearch() {
       <NDrawer :show="detailVisible" :width="560" @update:show="detailVisible = $event">
         <NDrawerContent title="调度日志详情" closable>
           <NSpin :show="detailLoading">
-            <NDescriptions v-if="detailData" bordered :column="1" label-placement="left">
-              <NDescriptionsItem label="日志ID">{{ detailData.id }}</NDescriptionsItem>
-              <NDescriptionsItem label="任务ID">{{ detailData.jobId }}</NDescriptionsItem>
-              <NDescriptionsItem label="应用编码">{{ detailData.appCode }}</NDescriptionsItem>
-              <NDescriptionsItem label="任务名称">{{ detailData.jobName }}</NDescriptionsItem>
-              <NDescriptionsItem label="触发类型">{{ detailData.triggerType }}</NDescriptionsItem>
-              <NDescriptionsItem label="状态">{{ detailData.status }}</NDescriptionsItem>
-              <NDescriptionsItem label="重试次数">{{ detailData.attemptNo }}</NDescriptionsItem>
-              <NDescriptionsItem label="执行节点">{{ detailData.executorAddress || '-' }}</NDescriptionsItem>
-              <NDescriptionsItem label="TraceId">{{ detailData.traceId || '-' }}</NDescriptionsItem>
-              <NDescriptionsItem label="触发时间">
-                {{ new Date(detailData.triggerTime).toLocaleString('zh-CN') }}
-              </NDescriptionsItem>
-              <NDescriptionsItem label="结束时间">
-                {{ detailData.finishTime ? new Date(detailData.finishTime).toLocaleString('zh-CN') : '-' }}
-              </NDescriptionsItem>
-              <NDescriptionsItem label="错误信息">{{ detailData.errorMessage || '-' }}</NDescriptionsItem>
-            </NDescriptions>
-            <NEmpty v-else description="暂无详情数据" />
+            <NTabs type="line" animated>
+              <NTabPane name="info" tab="基本信息">
+                <NDescriptions v-if="detailData" bordered :column="1" label-placement="left">
+                  <NDescriptionsItem label="日志ID">{{ detailData.id }}</NDescriptionsItem>
+                  <NDescriptionsItem label="任务ID">{{ detailData.jobId }}</NDescriptionsItem>
+                  <NDescriptionsItem label="应用编码">{{ detailData.appCode }}</NDescriptionsItem>
+                  <NDescriptionsItem label="任务名称">{{ detailData.jobName }}</NDescriptionsItem>
+                  <NDescriptionsItem label="触发类型">{{ detailData.triggerType }}</NDescriptionsItem>
+                  <NDescriptionsItem label="状态">{{ detailData.status }}</NDescriptionsItem>
+                  <NDescriptionsItem label="重试次数">{{ detailData.attemptNo }}</NDescriptionsItem>
+                  <NDescriptionsItem label="执行节点">{{ detailData.executorAddress || '-' }}</NDescriptionsItem>
+                  <NDescriptionsItem label="TraceId">{{ detailData.traceId || '-' }}</NDescriptionsItem>
+                  <NDescriptionsItem label="触发时间">
+                    {{ new Date(detailData.triggerTime).toLocaleString('zh-CN') }}
+                  </NDescriptionsItem>
+                  <NDescriptionsItem label="结束时间">
+                    {{ detailData.finishTime ? new Date(detailData.finishTime).toLocaleString('zh-CN') : '-' }}
+                  </NDescriptionsItem>
+                  <NDescriptionsItem label="错误信息">{{ detailData.errorMessage || '-' }}</NDescriptionsItem>
+                </NDescriptions>
+                <NEmpty v-else description="暂无详情数据" />
+              </NTabPane>
+              <NTabPane name="logs" tab="实时日志">
+                <div ref="logContainer" class="log-container">
+                  <div v-for="chunk in logChunks" :key="chunk.seqNo" class="log-line">
+                    <span class="log-time">{{ new Date(chunk.logTime).toLocaleString('zh-CN') }}</span>
+                    <pre class="log-content">{{ chunk.logContent }}</pre>
+                  </div>
+                  <NEmpty v-if="!logChunks.length" description="暂无日志" />
+                </div>
+              </NTabPane>
+            </NTabs>
           </NSpin>
         </NDrawerContent>
       </NDrawer>
@@ -204,4 +268,32 @@ function resetSearch() {
   </div>
 </template>
 
-<style scoped></style>
+<style scoped>
+.log-container {
+  height: 420px;
+  overflow-y: auto;
+  padding: 8px;
+  background: var(--n-color);
+  border-radius: 4px;
+}
+
+.log-line {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 2px 0;
+  font-family: monospace;
+  font-size: 12px;
+}
+
+.log-time {
+  flex-shrink: 0;
+  color: #999;
+}
+
+.log-content {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+</style>
