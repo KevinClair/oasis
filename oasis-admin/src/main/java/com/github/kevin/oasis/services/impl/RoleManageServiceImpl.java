@@ -9,6 +9,7 @@ import com.github.kevin.oasis.models.entity.Role;
 import com.github.kevin.oasis.models.entity.RoleMenu;
 import com.github.kevin.oasis.models.vo.systemManage.*;
 import com.github.kevin.oasis.services.RoleManageService;
+import com.github.kevin.oasis.utils.CurrentUserUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -79,6 +80,8 @@ public class RoleManageServiceImpl implements RoleManageService {
     public Long saveRole(RoleSaveRequest request) {
         log.info("保存角色，参数：{}", request);
 
+        String currentUserId = CurrentUserUtil.getCurrentUserId();
+
         // 检查角色编码是否已存在
         Role existingRole = roleDao.selectByRoleCode(request.getRoleCode());
         if (existingRole != null && !existingRole.getId().equals(request.getId())) {
@@ -92,8 +95,8 @@ public class RoleManageServiceImpl implements RoleManageService {
                     .roleCode(request.getRoleCode())
                     .roleDesc(request.getRoleDesc())
                     .status(request.getStatus() != null ? request.getStatus() : true)
-                    .createBy("admin") // TODO: 从当前登录用户获取
-                    .updateBy("admin")
+                    .createBy(currentUserId)
+                    .updateBy(currentUserId)
                     .build();
 
             roleDao.insert(role);
@@ -110,7 +113,7 @@ public class RoleManageServiceImpl implements RoleManageService {
             role.setRoleCode(request.getRoleCode());
             role.setRoleDesc(request.getRoleDesc());
             role.setStatus(request.getStatus());
-            role.setUpdateBy("admin"); // TODO: 从当前登录用户获取
+            role.setUpdateBy(currentUserId);
 
             roleDao.update(role);
             log.info("更新角色成功，角色ID：{}", role.getId());
@@ -228,6 +231,8 @@ public class RoleManageServiceImpl implements RoleManageService {
     public int saveRoleMenus(RoleMenuSaveRequest request) {
         log.info("保存角色菜单权限，参数：{}", request);
 
+        String currentUserId = CurrentUserUtil.getCurrentUserId();
+
         Long roleId = request.getRoleId();
         List<Long> menuIds = request.getMenuIds();
 
@@ -252,7 +257,7 @@ public class RoleManageServiceImpl implements RoleManageService {
             RoleMenu roleMenu = RoleMenu.builder()
                     .roleId(roleId)
                     .menuId(menuId)
-                    .createBy("admin") // TODO: 从当前登录用户获取
+                    .createBy(currentUserId)
                     .build();
             roleMenuList.add(roleMenu);
         }

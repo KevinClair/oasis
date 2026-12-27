@@ -7,6 +7,7 @@ import com.github.kevin.oasis.dao.RoleMenuDao;
 import com.github.kevin.oasis.models.entity.Menu;
 import com.github.kevin.oasis.models.vo.systemManage.*;
 import com.github.kevin.oasis.services.MenuManageService;
+import com.github.kevin.oasis.utils.CurrentUserUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -126,6 +127,8 @@ public class MenuManageServiceImpl implements MenuManageService {
     public Long saveMenu(MenuSaveRequest request) {
         log.info("保存菜单，参数：{}", request);
 
+        String currentUserId = CurrentUserUtil.getCurrentUserId();
+
         // 检查路由名称是否已存在
         Menu existingMenu = menuDao.selectByRouteName(request.getRouteName());
         if (existingMenu != null && !existingMenu.getId().equals(request.getId())) {
@@ -155,8 +158,8 @@ public class MenuManageServiceImpl implements MenuManageService {
                     .multiTab(request.getMultiTab() != null ? request.getMultiTab() : false)
                     .fixedIndexInTab(request.getFixedIndexInTab())
                     .status(request.getStatus() != null ? request.getStatus() : true)
-                    .createBy("admin") // TODO: 从当前登录用户获取
-                    .updateBy("admin")
+                    .createBy(currentUserId)
+                    .updateBy(currentUserId)
                     .build();
 
             menuDao.insert(menu);
@@ -189,7 +192,7 @@ public class MenuManageServiceImpl implements MenuManageService {
             menu.setMultiTab(request.getMultiTab());
             menu.setFixedIndexInTab(request.getFixedIndexInTab());
             menu.setStatus(request.getStatus());
-            menu.setUpdateBy("admin"); // TODO: 从当前登录用户获取
+            menu.setUpdateBy(currentUserId);
 
             menuDao.update(menu);
             log.info("更新菜单成功，菜单ID：{}", menu.getId());
