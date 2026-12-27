@@ -11,6 +11,7 @@ import com.github.kevin.oasis.models.entity.UserRole;
 import com.github.kevin.oasis.models.vo.systemManage.*;
 import com.github.kevin.oasis.services.UserManageService;
 import com.github.kevin.oasis.utils.BCryptUtil;
+import com.github.kevin.oasis.utils.CurrentUserUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -152,6 +153,8 @@ public class UserManageServiceImpl implements UserManageService {
     public Long saveUser(UserSaveRequest request) {
         log.info("保存用户，参数：{}", request);
 
+        String currentUserId = CurrentUserUtil.getCurrentUserId();
+
         if (request.getId() == null) {
             // 新增用户
             if (!StringUtils.hasText(request.getPassword())) {
@@ -179,13 +182,14 @@ public class UserManageServiceImpl implements UserManageService {
                     .userAccount(request.getUserAccount())
                     .userName(request.getUserName())
                     .password(BCryptUtil.encode(request.getPassword()))
+                    .isEncrypted(true)
                     .nickName(request.getNickName())
                     .userGender(request.getUserGender())
                     .email(request.getEmail())
                     .phone(request.getPhone())
                     .status(request.getStatus() != null ? request.getStatus() : true)
-                    .createBy("admin") // TODO: 从当前登录用户获取
-                    .updateBy("admin")
+                    .createBy(currentUserId)
+                    .updateBy(currentUserId)
                     .build();
 
             userDao.insert(user);
@@ -214,14 +218,15 @@ public class UserManageServiceImpl implements UserManageService {
             user.setUserAccount(request.getUserAccount());
             user.setUserName(request.getUserName());
             if (StringUtils.hasText(request.getPassword())) {
-                user.setPassword(request.getPassword()); // TODO: 需要加密
+                user.setPassword(BCryptUtil.encode(request.getPassword()));
+                user.setIsEncrypted(true);
             }
             user.setNickName(request.getNickName());
             user.setUserGender(request.getUserGender());
             user.setEmail(request.getEmail());
             user.setPhone(request.getPhone());
             user.setStatus(request.getStatus());
-            user.setUpdateBy("admin"); // TODO: 从当前登录用户获取
+            user.setUpdateBy(currentUserId);
 
             userDao.update(user);
 
@@ -243,6 +248,8 @@ public class UserManageServiceImpl implements UserManageService {
             return;
         }
 
+        String currentUserId = CurrentUserUtil.getCurrentUserId();
+
         // 根据角色编码查询角色ID
         List<UserRole> userRoleList = new ArrayList<>();
         for (String roleCode : roleCodes) {
@@ -251,7 +258,7 @@ public class UserManageServiceImpl implements UserManageService {
                 UserRole userRole = UserRole.builder()
                         .userId(userId)
                         .roleId(role.getId())
-                        .createBy("admin") // TODO: 从当前登录用户获取
+                        .createBy(currentUserId)
                         .build();
                 userRoleList.add(userRole);
             } else {

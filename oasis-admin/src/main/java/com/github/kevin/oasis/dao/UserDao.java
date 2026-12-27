@@ -42,5 +42,10 @@ public interface UserDao {
      */
     int updatePassword(@Param("userAccount") String userAccount, @Param("newPassword") String newPassword);
 
+    /**
+     * 将尚未加密的旧密码升级为 BCrypt 哈希；仅当记录仍为明文时生效。
+     */
+    int upgradePassword(@Param("id") Long id, @Param("newPassword") String newPassword);
+
     List<User> selectAllEnabledUsers();
 }

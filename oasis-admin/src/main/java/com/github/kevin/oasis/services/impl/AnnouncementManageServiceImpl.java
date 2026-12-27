@@ -6,6 +6,7 @@ import com.github.kevin.oasis.dao.AnnouncementDao;
 import com.github.kevin.oasis.models.entity.Announcement;
 import com.github.kevin.oasis.models.vo.systemManage.*;
 import com.github.kevin.oasis.services.AnnouncementManageService;
+import com.github.kevin.oasis.utils.CurrentUserUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -71,14 +72,16 @@ public class AnnouncementManageServiceImpl implements AnnouncementManageService 
     public Long saveAnnouncement(AnnouncementSaveRequest request) {
         log.info("保存公告，参数：{}", request);
 
+        String currentUserId = CurrentUserUtil.getCurrentUserId();
+
         if (request.getId() == null) {
             // 新增
             Announcement announcement = Announcement.builder()
                     .title(request.getTitle())
                     .content(request.getContent())
                     .type(request.getType())
-                    .createBy("admin") // TODO: 从当前登录用户获取
-                    .updateBy("admin")
+                    .createBy(currentUserId)
+                    .updateBy(currentUserId)
                     .build();
 
             announcementDao.insert(announcement);
@@ -94,7 +97,7 @@ public class AnnouncementManageServiceImpl implements AnnouncementManageService 
             announcement.setTitle(request.getTitle());
             announcement.setContent(request.getContent());
             announcement.setType(request.getType());
-            announcement.setUpdateBy("admin"); // TODO: 从当前登录用户获取
+            announcement.setUpdateBy(currentUserId);
 
             announcementDao.update(announcement);
             log.info("更新公告成功，公告ID：{}", announcement.getId());
