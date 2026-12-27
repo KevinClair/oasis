@@ -96,6 +96,8 @@ jspm_packages/
 dist/
 dist-ssr/
 build/
+# oasis-web/build is Vite build *config* source (imported by vite.config.ts), not output
+!oasis-web/build/
 
 # Logs
 logs
