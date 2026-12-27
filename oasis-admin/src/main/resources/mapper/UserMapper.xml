@@ -9,6 +9,7 @@
         <result column="user_account" property="userAccount" jdbcType="VARCHAR"/>
         <result column="user_name" property="userName" jdbcType="VARCHAR"/>
         <result column="password" property="password" jdbcType="VARCHAR"/>
+        <result column="is_encrypted" property="isEncrypted" jdbcType="BOOLEAN"/>
         <result column="nick_name" property="nickName" jdbcType="VARCHAR"/>
         <result column="user_gender" property="userGender" jdbcType="VARCHAR"/>
         <result column="email" property="email" jdbcType="VARCHAR"/>
@@ -25,7 +26,7 @@
     <!-- 基础字段 -->
     <sql id="Base_Column_List">
         id
-        , user_id, user_account, user_name, password, nick_name, user_gender, email, phone, status, user_roles,
+        , user_id, user_account, user_name, password, is_encrypted, nick_name, user_gender, email, phone, status, user_roles,
         create_by, create_time, update_by, update_time
     </sql>
 
@@ -75,10 +76,10 @@
     <!-- 插入用户 -->
     <insert id="insert" parameterType="com.github.kevin.oasis.models.entity.User" useGeneratedKeys="true"
             keyProperty="id">
-        INSERT INTO user (user_id, user_account, user_name, password, nick_name, user_gender, email, phone, status,
+        INSERT INTO user (user_id, user_account, user_name, password, is_encrypted, nick_name, user_gender, email, phone, status,
                           user_roles,
                           create_by, create_time, update_by, update_time)
-        VALUES (#{userId}, #{userAccount}, #{userName}, #{password}, #{nickName}, #{userGender}, #{email}, #{phone}, #{status},
+        VALUES (#{userId}, #{userAccount}, #{userName}, #{password}, #{isEncrypted}, #{nickName}, #{userGender}, #{email}, #{phone}, #{status},
                 #{userRoles, typeHandler=com.github.kevin.oasis.config.JsonTypeHandler},
                 #{createBy}, NOW(), #{updateBy}, NOW())
     </insert>
@@ -91,6 +92,7 @@
         user_name = #{userName},
         <if test="password != null and password != ''">
             password = #{password},
+            is_encrypted = #{isEncrypted},
         </if>
         nick_name = #{nickName},
         user_gender = #{userGender},
@@ -196,6 +198,7 @@
     <update id="resetPassword">
         UPDATE user
         SET password = #{password},
+            is_encrypted = 1,
             update_time = NOW()
         WHERE id IN
         <foreach collection="ids" item="id" open="(" separator="," close=")">
@@ -207,8 +210,19 @@
     <update id="updatePassword">
         UPDATE user
         SET password = #{newPassword},
+            is_encrypted = 1,
             update_time = NOW()
         WHERE user_account = #{userAccount}
+    </update>
+
+    <!-- 仅升级仍为明文的旧密码，避免覆盖并发写入的新密码 -->
+    <update id="upgradePassword">
+        UPDATE user
+        SET password = #{newPassword},
+            is_encrypted = 1,
+            update_time = NOW()
+        WHERE id = #{id}
+          AND is_encrypted = 0
     </update>
 
     <!-- 查询所有启用的用户（用于下拉选择） -->

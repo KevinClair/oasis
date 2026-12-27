@@ -40,8 +40,9 @@ public class AuthServiceImpl implements AuthService {
             throw new BusinessException(ResponseStatusEnums.NEED_LOGIN.getCode(), "用户标识或密码错误");
         }
 
-        // 使用 BCrypt 校验密码
-        if (!BCryptUtil.matches(request.getPassword(), user.getPassword())) {
+        // 已加密密码使用 BCrypt 校验；兼容尚未迁移的明文密码
+        boolean encrypted = Boolean.TRUE.equals(user.getIsEncrypted());
+        if (!matchesPassword(request.getPassword(), user)) {
             log.warn("登录失败：密码错误, user={}", request.getUser());
             throw new BusinessException(ResponseStatusEnums.NEED_LOGIN.getCode(), "用户标识或密码错误");
         }
@@ -50,6 +51,15 @@ public class AuthServiceImpl implements AuthService {
         if (user.getStatus() != null && !user.getStatus()) {
             log.warn("登录失败：用户已被禁用, user={}, userId={}", request.getUser(), user.getUserId());
             throw new BusinessException(ResponseStatusEnums.FAIL.getCode(), "用户已被禁用");
+        }
+
+        // 旧明文密码在首次成功登录时升级为 BCrypt，升级失败则不签发 token
+        if (!encrypted) {
+            int updatedCount = userDao.upgradePassword(user.getId(), BCryptUtil.encode(request.getPassword()));
+            if (updatedCount == 0) {
+                log.warn("登录失败：旧密码升级失败, userId={}", user.getUserId());
+                throw new BusinessException(ResponseStatusEnums.FAIL.getCode(), "密码升级失败，请重试");
+            }
         }
 
         // 使用JwtTokenUtils生成token
@@ -124,7 +134,7 @@ public class AuthServiceImpl implements AuthService {
             throw new BusinessException(ResponseStatusEnums.FAIL.getCode(), "用户账号或旧密码错误");
         }
 
-        if (!BCryptUtil.matches(request.getOldPassword(), user.getPassword())) {
+        if (!matchesPassword(request.getOldPassword(), user)) {
             log.warn("修改密码失败：旧密码错误, userAccount={}", request.getUserAccount());
             throw new BusinessException(ResponseStatusEnums.FAIL.getCode(), "用户账号或旧密码错误");
         }
@@ -140,5 +150,12 @@ public class AuthServiceImpl implements AuthService {
         log.info("修改密码成功：userAccount={}", request.getUserAccount());
 
         return true;
+    }
+
+    private boolean matchesPassword(String rawPassword, User user) {
+        if (Boolean.TRUE.equals(user.getIsEncrypted())) {
+            return BCryptUtil.matches(rawPassword, user.getPassword());
+        }
+        return rawPassword != null && rawPassword.equals(user.getPassword());
     }
 }
