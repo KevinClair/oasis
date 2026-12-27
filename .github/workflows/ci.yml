@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend (Java 17 / Maven)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: maven
+
+      # Integration tests that need MySQL must be tagged with @Tag("integration").
+      # They are skipped here via -DexcludedGroups so CI runs unit tests only,
+      # without a MySQL service. (Alternative: bring up testcontainers in those
+      # tests and drop the exclusion for a dedicated integration job later.)
+      - name: Verify oasis-admin
+        run: mvn -B -ntp verify -DexcludedGroups=integration
+        working-directory: oasis-admin
+
+      - name: Verify oasis-scheduler-spring-boot-starter
+        run: mvn -B -ntp verify -DexcludedGroups=integration
+        working-directory: oasis-scheduler-spring-boot-starter
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-reports
+          path: |
+            oasis-admin/target/surefire-reports/**
+            oasis-scheduler-spring-boot-starter/target/surefire-reports/**
+          if-no-files-found: warn
+          retention-days: 7
+
+  frontend:
+    name: Frontend (Node 20 / pnpm)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: oasis-web
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # pnpm version is read from the root package.json "packageManager" field.
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+          cache-dependency-path: oasis-web/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Build
+        run: pnpm build
