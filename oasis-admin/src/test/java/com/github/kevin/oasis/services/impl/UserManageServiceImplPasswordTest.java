@@ -3,9 +3,12 @@ package com.github.kevin.oasis.services.impl;
 import com.github.kevin.oasis.dao.RoleDao;
 import com.github.kevin.oasis.dao.UserDao;
 import com.github.kevin.oasis.dao.UserRoleDao;
+import com.github.kevin.oasis.global.oauth.UserThreadLocal;
+import com.github.kevin.oasis.models.base.UserInfo;
 import com.github.kevin.oasis.models.entity.User;
 import com.github.kevin.oasis.models.vo.systemManage.UserSaveRequest;
 import com.github.kevin.oasis.utils.BCryptUtil;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -31,7 +34,13 @@ class UserManageServiceImplPasswordTest {
 
     @BeforeEach
     void setUp() {
+        UserThreadLocal.setUserInfo(UserInfo.builder().userId("operator-1").userName("Operator").build());
         service = new UserManageServiceImpl(userDao, userRoleDao, roleDao);
+    }
+
+    @AfterEach
+    void tearDown() {
+        UserThreadLocal.clear();
     }
 
     @Test

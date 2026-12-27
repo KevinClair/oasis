@@ -90,4 +90,43 @@ class AlarmNotifySenderTest {
         verify(jobAlarmNotifyRecordDao, times(1)).insert(any());
         verify(jobAlarmEventDao).updateNotifyStatus(1L, "NOTIFIED");
     }
+
+    @Test
+    void feishuChannelUsesReceiverWebhookUrl() {
+        String webhook = "https://open.feishu.cn/open-apis/bot/v2/hook/test-key";
+        stubClaimAndJob();
+        when(appAlarmTemplateDao.selectByAppCode("app")).thenReturn(AppAlarmTemplate.builder()
+                .appCode("app").enabled(true).receivers("[\"" + webhook + "\"]").channels("[\"FEISHU\"]").build());
+        AlarmNotifier feishuNotifier = mock(AlarmNotifier.class);
+        when(notifierRegistry.get("FEISHU")).thenReturn(feishuNotifier);
+        when(feishuNotifier.send(eq(webhook), anyString(), eq("boom"))).thenReturn(true);
+
+        sender.sendPendingAlarms();
+
+        verify(feishuNotifier).send(eq(webhook), anyString(), eq("boom"));
+        ArgumentCaptor<JobAlarmNotifyRecord> captor = ArgumentCaptor.forClass(JobAlarmNotifyRecord.class);
+        verify(jobAlarmNotifyRecordDao).insert(captor.capture());
+        assertEquals("FEISHU", captor.getValue().getChannel());
+        assertEquals(webhook, captor.getValue().getReceiver());
+        verify(jobAlarmEventDao).updateNotifyStatus(1L, "NOTIFIED");
+    }
+
+    @Test
+    void feishuWebhookCanBeConfiguredInChannelsJson() {
+        String webhook = "https://open.feishu.cn/open-apis/bot/v2/hook/test-key";
+        stubClaimAndJob();
+        when(appAlarmTemplateDao.selectByAppCode("app")).thenReturn(AppAlarmTemplate.builder()
+                .appCode("app").enabled(true)
+                .channels("[{\"channel\":\"FEISHU\",\"webhook\":\"" + webhook + "\"}]").build());
+        AlarmNotifier feishuNotifier = mock(AlarmNotifier.class);
+        when(notifierRegistry.get("FEISHU")).thenReturn(feishuNotifier);
+        when(feishuNotifier.send(eq(webhook), anyString(), eq("boom"))).thenReturn(true);
+
+        sender.sendPendingAlarms();
+
+        verify(feishuNotifier).send(eq(webhook), anyString(), eq("boom"));
+        ArgumentCaptor<JobAlarmNotifyRecord> captor = ArgumentCaptor.forClass(JobAlarmNotifyRecord.class);
+        verify(jobAlarmNotifyRecordDao).insert(captor.capture());
+        assertEquals(webhook, captor.getValue().getReceiver());
+    }
 }
